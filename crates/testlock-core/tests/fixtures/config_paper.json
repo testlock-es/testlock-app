@@ -1,0 +1,81 @@
+{
+  "schema": 1,
+  "exam_id": "exam-1",
+  "version": 1,
+  "issued_at": "2026-12-15T08:00:00.000Z",
+  "title": "Parcial",
+  "mode": "paper",
+  "starts_at": "2026-12-15T09:00:00.000Z",
+  "ends_at": "2026-12-15T11:00:00.000Z",
+  "late_join_minutes": 15,
+  "heartbeat_seconds": 10,
+  "network": {
+    "allowed_domains": [
+      "poliformat.upv.es",
+      "*.upv.es"
+    ],
+    "blocked_domains": [],
+    "infrastructure_domains": [
+      "abc.supabase.co"
+    ],
+    "allow_ai": false,
+    "ai_domains": [
+      "chatgpt.com"
+    ],
+    "allowed_ai_domains": [
+      "claude.ai"
+    ]
+  },
+  "apps": {
+    "mode": "denylist",
+    "allowed": [],
+    "forbidden": [
+      {
+        "name": "ChatGPT.exe",
+        "platform": "windows",
+        "kind": "ai",
+        "label": "ChatGPT"
+      },
+      {
+        "name": "anydesk",
+        "platform": "linux",
+        "kind": "remote",
+        "label": "AnyDesk"
+      }
+    ],
+    "kill_forbidden": true
+  },
+  "files": {
+    "enforce": true,
+    "exam_folder_name": "TestLock Examen"
+  },
+  "browser": {
+    "kiosk": false,
+    "start_url": "https://poliformat.upv.es/portal",
+    "allow_clipboard": true,
+    "allow_downloads": true,
+    "submission": {
+      "url_patterns": [
+        "/portal/site/",
+        "/samigo-app/",
+        "/assignment"
+      ],
+      "file_inputs": "input[type=file]",
+      "submit_buttons": [
+        "[id$='submitForGrade']",
+        "[id$=':submitForm']",
+        "input[name='post']",
+        "button[name='post']",
+        "#post"
+      ]
+    }
+  },
+  "detection": {
+    "vm": "block",
+    "multi_monitor": "alert",
+    "apple_intelligence": "alert"
+  },
+  "thresholds": {
+    "focus_changes_per_5min": 20
+  }
+}

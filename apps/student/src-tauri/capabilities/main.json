@@ -1,0 +1,25 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "main",
+  "description": "Ventana principal de TestLock",
+  "windows": ["main"],
+  "permissions": [
+    "core:default",
+    "dialog:allow-open",
+    "dialog:allow-save",
+    "dialog:allow-ask",
+    "dialog:allow-message",
+    "allow-agent-status",
+    "allow-agent-device",
+    "allow-agent-start",
+    "allow-agent-inventory",
+    "allow-agent-receipt",
+    "allow-agent-log",
+    "allow-agent-finish",
+    "allow-agent-event",
+    "allow-save-text-file",
+    "allow-open-exam-browser",
+    "allow-close-exam-browser",
+    "allow-system-user"
+  ]
+}

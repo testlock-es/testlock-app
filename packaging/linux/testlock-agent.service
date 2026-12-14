@@ -1,0 +1,21 @@
+[Unit]
+Description=TestLock (servicio de examen)
+Documentation=https://github.com/TomPi-2/testlock
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/testlock-agent run
+# Si el proceso termina, la tabla nftables se queda: el agente la retoma al volver
+# o el alumno puede liberar la red con «sudo testlock-agent unlock».
+ExecStopPost=/usr/bin/testlock-agent unlock
+Restart=always
+RestartSec=2
+StateDirectory=testlock
+StateDirectoryMode=0700
+RuntimeDirectory=testlock
+RuntimeDirectoryMode=0755
+
+[Install]
+WantedBy=multi-user.target

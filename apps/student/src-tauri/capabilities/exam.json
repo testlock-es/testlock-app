@@ -1,0 +1,8 @@
+{
+  "$schema": "../gen/schemas/remote-schema.json",
+  "identifier": "exam-remote",
+  "description": "PoliformaT dentro del navegador de examen: solo puede informar de entregas",
+  "windows": ["exam"],
+  "remote": { "urls": ["https://poliformat.upv.es/*", "https://*.upv.es/*"] },
+  "permissions": ["allow-exam-report"]
+}

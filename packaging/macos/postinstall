@@ -1,0 +1,14 @@
+#!/bin/sh
+# Instala el servicio de TestLock como LaunchDaemon (se ejecuta como root desde el .pkg).
+set -e
+PLIST=/Library/LaunchDaemons/es.testlock.agent.plist
+mkdir -p "/Library/Application Support/TestLock" /Library/Logs/TestLock /Users/Shared/TestLock
+chmod 700 "/Library/Application Support/TestLock"
+chmod 755 /Users/Shared/TestLock
+launchctl bootout system "$PLIST" 2>/dev/null || true
+cp "$(dirname "$0")/es.testlock.agent.plist" "$PLIST"
+chown root:wheel "$PLIST"
+chmod 644 "$PLIST"
+launchctl bootstrap system "$PLIST"
+launchctl enable system/es.testlock.agent
+exit 0

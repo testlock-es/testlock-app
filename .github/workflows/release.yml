@@ -1,0 +1,134 @@
+name: Publicar versión
+
+# Se lanza al crear una etiqueta v0.1.0, v0.2.0...
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Instalador (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+          - os: macos-latest
+            target: universal-apple-darwin
+          - os: ubuntu-24.04
+            target: x86_64-unknown-linux-gnu
+    runs-on: ${{ matrix.os }}
+    env:
+      # Clave pública Ed25519 compilada en el agente (variable del repositorio, no es secreta).
+      TESTLOCK_PUBLIC_KEY: ${{ vars.TESTLOCK_PUBLIC_KEY }}
+      VITE_SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+      VITE_SUPABASE_ANON_KEY: ${{ vars.SUPABASE_ANON_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.os == 'macos-latest' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Dependencias de Linux
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libsoup-3.0-dev patchelf rpm
+      - run: npm ci
+        working-directory: apps/student
+
+      - name: Agente (sidecar)
+        shell: bash
+        run: |
+          if [ "${{ matrix.target }}" = "universal-apple-darwin" ]; then
+            node scripts/prepare-sidecar.mjs aarch64-apple-darwin
+            node scripts/prepare-sidecar.mjs x86_64-apple-darwin
+            lipo -create -output apps/student/src-tauri/binaries/testlock-agent-universal-apple-darwin \
+              apps/student/src-tauri/binaries/testlock-agent-aarch64-apple-darwin \
+              apps/student/src-tauri/binaries/testlock-agent-x86_64-apple-darwin
+          else
+            node scripts/prepare-sidecar.mjs ${{ matrix.target }}
+          fi
+
+      - name: Importar certificados de Apple
+        if: runner.os == 'macOS' && env.APPLE_CERTIFICATE != ''
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_INSTALLER_CERTIFICATE: ${{ secrets.APPLE_INSTALLER_CERTIFICATE }}
+        shell: bash
+        run: |
+          KC=$RUNNER_TEMP/build.keychain; PW=$(openssl rand -hex 16)
+          security create-keychain -p "$PW" "$KC"; security set-keychain-settings -lut 21600 "$KC"; security unlock-keychain -p "$PW" "$KC"
+          for c in APPLE_CERTIFICATE APPLE_INSTALLER_CERTIFICATE; do
+            [ -n "${!c}" ] || continue
+            echo "${!c}" | base64 --decode > $RUNNER_TEMP/$c.p12
+            security import $RUNNER_TEMP/$c.p12 -k "$KC" -P "$APPLE_CERTIFICATE_PASSWORD" -T /usr/bin/codesign -T /usr/bin/productsign
+          done
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$PW" "$KC"
+          security list-keychains -d user -s "$KC" $(security list-keychains -d user | tr -d '"')
+
+      - name: Compilar
+        working-directory: apps/student
+        shell: bash
+        env:
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          if [ "${{ runner.os }}" = "macOS" ]; then
+            npx tauri build --target universal-apple-darwin --bundles app
+          else
+            npx tauri build --target ${{ matrix.target }}
+          fi
+
+      - name: Paquete .pkg de macOS (app + servicio)
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          VERSION=${GITHUB_REF_NAME#v}
+          APP=apps/student/src-tauri/target/universal-apple-darwin/release/bundle/macos/TestLock.app
+          sh packaging/macos/build-pkg.sh "$APP" "$VERSION" "${{ secrets.APPLE_INSTALLER_IDENTITY }}"
+          if [ -n "${{ secrets.APPLE_ID }}" ]; then
+            xcrun notarytool submit "TestLock-$VERSION.pkg" --apple-id "${{ secrets.APPLE_ID }}" \
+              --password "${{ secrets.APPLE_PASSWORD }}" --team-id "${{ secrets.APPLE_TEAM_ID }}" --wait
+            xcrun stapler staple "TestLock-$VERSION.pkg"
+          fi
+          mkdir -p out && mv TestLock-*.pkg out/
+
+      - name: Recoger instaladores
+        if: runner.os != 'macOS'
+        shell: bash
+        run: |
+          mkdir -p out
+          B=apps/student/src-tauri/target/${{ matrix.target }}/release/bundle
+          cp $B/nsis/*.exe out/ 2>/dev/null || true
+          cp $B/deb/*.deb $B/rpm/*.rpm out/ 2>/dev/null || true
+
+      # Windows: firma gratuita con SignPath Foundation (proyectos de código abierto).
+      # Cuando SignPath apruebe el proyecto, añade aquí signpath/github-action-submit-signing-request.
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: testlock-${{ runner.os }}
+          path: out/*
+
+  publish:
+    needs: build
+    runs-on: ubuntu-24.04
+    if: startsWith(github.ref, 'refs/tags/')
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
+        with:
+          draft: true
+          files: dist/*

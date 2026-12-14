@@ -1,0 +1,33 @@
+[package]
+name = "testlock-student"
+version = "0.1.0"
+description = "TestLock: aplicación del alumno"
+edition = "2021"
+license = "AGPL-3.0-or-later"
+
+[lib]
+name = "testlock_student_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+url = "2"
+tokio = { version = "1", features = ["time"] }
+testlock-core = { path = "../../../crates/testlock-core" }
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+panic = "abort"
+strip = true
+
+# Proyecto independiente del workspace raíz (necesita WebKitGTK en Linux).
+[workspace]

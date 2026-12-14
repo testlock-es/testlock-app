@@ -1,0 +1,49 @@
+[package]
+name = "testlock-agent"
+description = "Servicio de TestLock: cortafuegos, registro de actividad y envío al servidor"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "testlock-agent"
+path = "src/main.rs"
+
+[dependencies]
+testlock-core = { path = "../testlock-core" }
+serde.workspace = true
+serde_json.workspace = true
+chrono.workspace = true
+tokio.workspace = true
+reqwest.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+sysinfo.workspace = true
+sha2.workspace = true
+hex.workspace = true
+uuid.workspace = true
+thiserror.workspace = true
+anyhow = "1"
+tiny_http = "0.12"
+hickory-proto = { version = "0.24", default-features = false }
+rand = "0.8"
+base64.workspace = true
+
+[target.'cfg(any(target_arch = "x86", target_arch = "x86_64"))'.dependencies]
+raw-cpuid = "11"
+
+[target.'cfg(windows)'.dependencies]
+winreg = "0.52"
+windows-service = "0.7"
+windows = { version = "0.58", features = [
+  "Win32_Foundation",
+  "Win32_NetworkManagement_WindowsFilteringPlatform",
+  "Win32_System_Rpc",
+  "Win32_Security",
+  "Win32_Networking_WinSock",
+] }
+
+[dev-dependencies]
+tempfile = "3"
+base64.workspace = true
+ed25519-dalek.workspace = true

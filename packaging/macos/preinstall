@@ -1,0 +1,4 @@
+#!/bin/sh
+# Para el servicio antes de sustituir la app (si hay una versión anterior).
+launchctl bootout system /Library/LaunchDaemons/es.testlock.agent.plist 2>/dev/null || true
+exit 0

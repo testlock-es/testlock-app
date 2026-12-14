@@ -1,0 +1,92 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "TestLock",
+  "version": "0.1.0",
+  "identifier": "es.testlock.student",
+  "build": {
+    "beforeDevCommand": "npm run dev",
+    "devUrl": "http://localhost:1420",
+    "beforeBuildCommand": "npm run build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "TestLock",
+        "width": 480,
+        "height": 720,
+        "minWidth": 420,
+        "minHeight": 620,
+        "resizable": true,
+        "center": true
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; connect-src 'self' ipc: http://ipc.localhost https://*.supabase.co wss://*.supabase.co; style-src 'self' 'unsafe-inline'; img-src 'self' data:"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": [
+      "deb",
+      "rpm",
+      "nsis",
+      "app",
+      "dmg"
+    ],
+    "category": "Education",
+    "shortDescription": "Exámenes seguros en PoliformaT",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "externalBin": [
+      "binaries/testlock-agent"
+    ],
+    "publisher": "TestLock",
+    "license": "AGPL-3.0-or-later",
+    "windows": {
+      "nsis": {
+        "installMode": "perMachine",
+        "installerHooks": "../../../packaging/windows/hooks.nsh",
+        "displayLanguageSelector": false,
+        "languages": [
+          "Spanish",
+          "English"
+        ]
+      }
+    },
+    "linux": {
+      "deb": {
+        "files": {
+          "/usr/lib/systemd/system/testlock-agent.service": "../../../packaging/linux/testlock-agent.service"
+        },
+        "postInstallScript": "../../../packaging/linux/postinst.sh",
+        "preRemoveScript": "../../../packaging/linux/prerm.sh",
+        "postRemoveScript": "../../../packaging/linux/postrm.sh",
+        "depends": [
+          "nftables"
+        ]
+      },
+      "rpm": {
+        "files": {
+          "/usr/lib/systemd/system/testlock-agent.service": "../../../packaging/linux/testlock-agent.service"
+        },
+        "postInstallScript": "../../../packaging/linux/postinst.sh",
+        "preRemoveScript": "../../../packaging/linux/prerm.sh",
+        "postRemoveScript": "../../../packaging/linux/postrm.sh",
+        "depends": [
+          "nftables"
+        ]
+      }
+    },
+    "macOS": {
+      "minimumSystemVersion": "12.0"
+    }
+  },
+  "plugins": {}
+}

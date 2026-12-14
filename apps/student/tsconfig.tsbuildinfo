@@ -1,0 +1,1 @@
+{"root":["./src/App.tsx","./src/main.tsx","./src/lib/agent.ts","./src/lib/supabase.ts","./src/lib/time.ts","./src/screens/AgentMissing.tsx","./src/screens/Exam.tsx","./src/screens/Finished.tsx","./src/screens/Join.tsx","./src/screens/ui.tsx"],"version":"5.9.3"}

@@ -1,0 +1,19 @@
+fn main() {
+    // Declarar los comandos permite dar a la ventana remota (PoliformaT) solo `exam_report`.
+    tauri_build::try_build(tauri_build::Attributes::new().app_manifest(tauri_build::AppManifest::new().commands(&[
+        "agent_status",
+        "agent_device",
+        "agent_start",
+        "agent_inventory",
+        "agent_receipt",
+        "agent_log",
+        "agent_finish",
+        "agent_event",
+        "save_text_file",
+        "open_exam_browser",
+        "close_exam_browser",
+        "exam_report",
+        "system_user",
+    ])))
+    .expect("tauri build");
+}
