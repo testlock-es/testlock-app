@@ -5,6 +5,13 @@
   "windows": ["main"],
   "permissions": [
     "core:default",
+    "core:window:allow-start-dragging",
+    "core:window:allow-minimize",
+    "core:window:allow-toggle-maximize",
+    "core:window:allow-close",
+    "core:window:allow-is-maximized",
+    "updater:default",
+    "process:allow-restart",
     "dialog:allow-open",
     "dialog:allow-save",
     "dialog:allow-ask",
@@ -20,6 +27,7 @@
     "allow-save-text-file",
     "allow-open-exam-browser",
     "allow-close-exam-browser",
-    "allow-system-user"
+    "allow-system-user",
+    "allow-latest-version"
   ]
 }

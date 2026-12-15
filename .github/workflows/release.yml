@@ -81,11 +81,20 @@ jobs:
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          # Clave para firmar las actualizaciones automáticas (secreto del repositorio).
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
+          # Sin certificado de Apple: firma ad hoc (sin identidad) y sin notarizar.
+          if [ -z "${APPLE_SIGNING_IDENTITY:-}" ]; then export APPLE_SIGNING_IDENTITY="-"; fi
+          for v in APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID; do [ -n "${!v:-}" ] || unset $v; done
+          # Paquetes de actualización firmados, solo si está la clave.
+          UPD=""
+          if [ -n "${TAURI_SIGNING_PRIVATE_KEY:-}" ]; then UPD='{"bundle":{"createUpdaterArtifacts":true}}'; else unset TAURI_SIGNING_PRIVATE_KEY; fi
           if [ "${{ runner.os }}" = "macOS" ]; then
-            npx tauri build --target universal-apple-darwin --bundles app
+            npx tauri build --target universal-apple-darwin --bundles app ${UPD:+--config "$UPD"}
           else
-            npx tauri build --target ${{ matrix.target }}
+            npx tauri build --target ${{ matrix.target }} ${UPD:+--config "$UPD"}
           fi
 
       - name: Paquete .pkg de macOS (app + servicio)
@@ -101,6 +110,12 @@ jobs:
             xcrun stapler staple "TestLock-$VERSION.pkg"
           fi
           mkdir -p out && mv TestLock-*.pkg out/
+          # Paquete de actualización (lo usa la app ya instalada para actualizarse sola).
+          M=apps/student/src-tauri/target/universal-apple-darwin/release/bundle/macos
+          if [ -f "$M/TestLock.app.tar.gz.sig" ]; then
+            cp "$M/TestLock.app.tar.gz" "out/TestLock_${VERSION}_universal.app.tar.gz"
+            cp "$M/TestLock.app.tar.gz.sig" "out/TestLock_${VERSION}_universal.app.tar.gz.sig"
+          fi
 
       - name: Recoger instaladores
         if: runner.os != 'macOS'
@@ -108,7 +123,7 @@ jobs:
         run: |
           mkdir -p out
           B=apps/student/src-tauri/target/${{ matrix.target }}/release/bundle
-          cp $B/nsis/*.exe out/ 2>/dev/null || true
+          cp $B/nsis/*.exe $B/nsis/*.exe.sig out/ 2>/dev/null || true
           cp $B/deb/*.deb $B/rpm/*.rpm out/ 2>/dev/null || true
 
       # Windows: firma gratuita con SignPath Foundation (proyectos de código abierto).
@@ -129,11 +144,36 @@ jobs:
         with:
           path: dist
           merge-multiple: true
-      # v0.x y las etiquetas con guion (v1.0.0-rc.1) salen como versión de prueba, ya publicadas;
+      # latest.json: lo que consulta la app para actualizarse sola (Windows y macOS). Sale de las
+      # firmas (.sig) de los paquetes; si no hay firmas (falta la clave), no se publica.
+      - name: Manifiesto de actualizaciones
+        shell: bash
+        working-directory: dist
+        run: |
+          TAG="${GITHUB_REF_NAME}"; BASE="https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}"
+          P='{}'
+          for f in *-setup.exe; do
+            [ -f "$f.sig" ] || continue
+            P=$(jq --arg u "$BASE/$f" --rawfile s "$f.sig" '. + {"windows-x86_64": {url: $u, signature: ($s | gsub("\\s+$"; ""))}}' <<<"$P")
+          done
+          for f in *.app.tar.gz; do
+            [ -f "$f.sig" ] || continue
+            P=$(jq --arg u "$BASE/$f" --rawfile s "$f.sig" '($s | gsub("\\s+$"; "")) as $sig | . + {"darwin-x86_64": {url: $u, signature: $sig}, "darwin-aarch64": {url: $u, signature: $sig}}' <<<"$P")
+          done
+          if [ "$P" != "{}" ]; then
+            jq -n --arg v "${TAG#v}" --arg d "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --argjson p "$P" \
+              '{version: $v, notes: "Nueva versión de TestLock.", pub_date: $d, platforms: $p}' > latest.json
+            cat latest.json
+          else
+            echo "Sin firmas de actualización: no se publica latest.json"
+          fi
+      # v0.x sale publicada (versión de prueba) y pasa a ser la última, para que las apps instaladas
+      # se actualicen; las etiquetas con guion (v1.0.0-rc.1) son prerelease y no actualizan a nadie;
       # desde v1.0.0 la versión queda en borrador hasta revisarla y publicarla a mano.
       - uses: softprops/action-gh-release@v2
         with:
           draft: ${{ !(startsWith(github.ref_name, 'v0.') || contains(github.ref_name, '-')) }}
-          prerelease: ${{ startsWith(github.ref_name, 'v0.') || contains(github.ref_name, '-') }}
+          prerelease: ${{ contains(github.ref_name, '-') }}
+          make_latest: ${{ !contains(github.ref_name, '-') }}
           generate_release_notes: true
           files: dist/*

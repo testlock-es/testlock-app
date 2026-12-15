@@ -106,7 +106,7 @@ export function Exam({ status, onChange }: { status: AgentStatus; onChange: () =
   const low = remaining !== null && remaining < 5 * 60_000 && !beforeStart;
 
   return (
-    <div className="screen">
+    <div className="exam-layout">
       <Card className="exam-card enter">
         <p className="eyebrow">{paper ? "Examen en papel con apuntes" : "Examen en PoliformaT"}</p>
         <h1>{status.exam_title ?? "Examen"}</h1>
@@ -143,6 +143,7 @@ export function Exam({ status, onChange }: { status: AgentStatus; onChange: () =
         <ErrorNote text={error ?? status.last_error} />
       </Card>
 
+      <div className="exam-side">
       {!paper && (
         <Card className="action-card enter-2">
           <h2>
@@ -203,6 +204,7 @@ export function Exam({ status, onChange }: { status: AgentStatus; onChange: () =
         <Button variant="danger" onClick={finish} busy={busy === "finish"} icon="stop">
           Terminar examen
         </Button>
+      </div>
       </div>
     </div>
   );

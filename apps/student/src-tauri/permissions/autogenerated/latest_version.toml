@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-latest-version"
+description = "Enables the latest_version command without any pre-configured scope."
+commands.allow = ["latest_version"]
+
+[[permission]]
+identifier = "deny-latest-version"
+description = "Denies the latest_version command without any pre-configured scope."
+commands.deny = ["latest_version"]

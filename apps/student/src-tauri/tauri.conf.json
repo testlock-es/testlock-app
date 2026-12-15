@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "TestLock",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "identifier": "es.testlock.student",
   "build": {
     "beforeDevCommand": "npm run dev",
@@ -14,12 +14,15 @@
       {
         "label": "main",
         "title": "TestLock",
-        "width": 480,
-        "height": 720,
-        "minWidth": 420,
-        "minHeight": 620,
+        "width": 1100,
+        "height": 690,
+        "minWidth": 760,
+        "minHeight": 500,
         "resizable": true,
-        "center": true
+        "center": true,
+        "decorations": false,
+        "shadow": true,
+        "visible": false
       }
     ],
     "security": {
@@ -53,6 +56,9 @@
       "nsis": {
         "installMode": "perMachine",
         "installerHooks": "../../../packaging/windows/hooks.nsh",
+        "installerIcon": "../../../packaging/windows/installer.ico",
+        "headerImage": "../../../packaging/windows/header.bmp",
+        "sidebarImage": "../../../packaging/windows/sidebar.bmp",
         "displayLanguageSelector": false,
         "languages": [
           "Spanish",
@@ -88,5 +94,11 @@
       "minimumSystemVersion": "12.0"
     }
   },
-  "plugins": {}
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEU0MEMyQzJFMzRBRTBFMDQKUldRRURxNDBMaXdNNU5YUm03MmlFN2o3c1pVaFRETGxWL1NVKzV0QitvVXpNdkZHc0ZIS1YraksK",
+      "endpoints": ["https://github.com/testlock-es/testlock-app/releases/latest/download/latest.json"],
+      "windows": { "installMode": "passive" }
+    }
+  }
 }

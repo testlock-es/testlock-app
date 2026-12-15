@@ -337,12 +337,58 @@ fn count_desktops() -> Option<usize> {
     }
 }
 
+// ---------------------------------------------------------------------------------------------
+// Ventana y actualizaciones
+// ---------------------------------------------------------------------------------------------
+
+/// La ventana principal sale con la proporción de la pantalla del equipo, sin ocuparla entera.
+/// Se crea oculta (tauri.conf.json) y se muestra ya con su tamaño, para que no dé un salto.
+fn size_main_window(app: &tauri::App) {
+    let Some(win) = app.get_webview_window("main") else { return };
+    let monitor = win.current_monitor().ok().flatten().or_else(|| win.primary_monitor().ok().flatten());
+    if let Some(m) = monitor {
+        let screen = m.size().to_logical::<f64>(m.scale_factor());
+        if screen.width > 0.0 && screen.height > 0.0 {
+            let ratio = screen.height / screen.width;
+            let mut width = (screen.width * 0.7).clamp(860.0, 1380.0).min(screen.width * 0.94);
+            let mut height = width * ratio;
+            let max_height = screen.height * 0.84;
+            if height > max_height {
+                height = max_height;
+                width = height / ratio;
+            }
+            let _ = win.set_size(tauri::LogicalSize::new(width.round(), height.round()));
+            let _ = win.center();
+        }
+    }
+    let _ = win.show();
+    let _ = win.set_focus();
+}
+
+const LATEST_JSON: &str = "https://github.com/testlock-es/testlock-app/releases/latest/download/latest.json";
+
+/// Versión publicada más reciente. En Linux la app se instala como paquete (.deb/.rpm) y no se
+/// puede actualizar sola: con esto se avisa al alumno de que hay una versión nueva.
+#[tauri::command]
+async fn latest_version() -> Result<Option<String>, String> {
+    let client = reqwest::Client::builder().timeout(Duration::from_secs(15)).build().map_err(|e| e.to_string())?;
+    let res = client.get(LATEST_JSON).send().await.map_err(|e| e.to_string())?;
+    if !res.status().is_success() {
+        return Ok(None);
+    }
+    let v: Value = res.json().await.map_err(|e| e.to_string())?;
+    Ok(v.get("version").and_then(|v| v.as_str()).map(|s| s.trim_start_matches('v').to_string()))
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_process::init())
         .manage(Arc::new(Shared::default()))
         .setup(|app| {
+            size_main_window(app);
             watch_displays(app.handle().clone());
             Ok(())
         })
@@ -360,6 +406,7 @@ pub fn run() {
             close_exam_browser,
             exam_report,
             system_user,
+            latest_version,
         ])
         .run(tauri::generate_context!())
         .expect("error al iniciar TestLock");

@@ -14,6 +14,7 @@ fn main() {
         "close_exam_browser",
         "exam_report",
         "system_user",
+        "latest_version",
     ])))
     .expect("tauri build");
 }

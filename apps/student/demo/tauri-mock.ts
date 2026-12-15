@@ -1,5 +1,6 @@
 // Modo demo (npm run demo): la interfaz sin el servicio local, con datos de prueba.
-// ?view=join|exam|paper|finished|missing elige la pantalla; ?theme=light|dark fija el tema.
+// ?view=join|exam|paper|finished|missing elige la pantalla; ?theme=light|dark fija el tema;
+// ?update=1 muestra el aviso de versión nueva.
 const q = new URLSearchParams(location.search);
 const view = q.get("view") ?? "join";
 const theme = q.get("theme");
@@ -34,6 +35,8 @@ export async function invoke<T>(cmd: string): Promise<T> {
   switch (cmd) {
     case "agent_status": return status() as T;
     case "agent_inventory": return files as T;
+    case "plugin:app|version": return "0.2.0" as T;
+    case "latest_version": return null as T;
     case "agent_device": return { fingerprint: "demo", os: "windows", agent_version: "0.1.0", info: {} } as T;
     default: return {} as T;
   }

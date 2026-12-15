@@ -1,7 +1,8 @@
-import { useState, type FormEvent } from "react";
+import { useState, type CSSProperties, type FormEvent } from "react";
 import { agent, type AgentStatus, errorText } from "../lib/agent";
 import { supabase, functionError, SUPABASE_URL, SUPABASE_ANON_KEY } from "../lib/supabase";
-import { Button, Card, ErrorNote, Icon } from "./ui";
+import { Button, ErrorNote, Icon } from "./ui";
+import type { UpdateInfo } from "../lib/update";
 
 interface JoinResponse {
   session_id: string;
@@ -21,7 +22,7 @@ function normalize(code: string) {
 
 const NAME_KEY = "testlock-name";
 
-export function Join({ onJoined }: { onJoined: (st: AgentStatus) => void }) {
+export function Join({ onJoined, update, version }: { onJoined: (st: AgentStatus) => void; update: UpdateInfo | null; version: string | null }) {
   const [name, setName] = useState(() => localStorage.getItem(NAME_KEY) ?? "");
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
@@ -75,50 +76,109 @@ export function Join({ onJoined }: { onJoined: (st: AgentStatus) => void }) {
   }
 
   return (
-    <div className="screen">
-      <header className="join-head enter">
-        <p className="eyebrow">Antes de empezar</p>
-        <h1>Entra al examen</h1>
-        <p className="lead">Escribe tu nombre y el código que te ha dado tu profesor.</p>
-      </header>
-      <Card className="join-card enter-2">
-        <form className="stack" onSubmit={join}>
-          <label className="field">
-            <span>Nombre y apellidos</span>
-            <input
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="Lucía Pérez García"
-              autoComplete="name"
-              maxLength={80}
-              disabled={busy}
-              autoFocus={!name}
-            />
-          </label>
-          <label className="field">
-            <span>Código del examen</span>
-            <input
-              className="code-input"
-              value={code}
-              onChange={(e) => setCode(normalize(e.target.value))}
-              placeholder="ABCD2345"
-              autoFocus={!!name}
-              autoComplete="off"
-              spellCheck={false}
-              disabled={busy}
-            />
-          </label>
-          <ErrorNote text={error} />
-          <Button type="submit" busy={busy} block large iconAfter="arrow" disabled={code.length < 6 || name.trim().length < 3}>
-            {step ?? "Entrar al examen"}
-          </Button>
-        </form>
-      </Card>
-      <ul className="facts enter-3">
-        <li><Icon name="shield" />Internet se limita a lo que permita el examen.</li>
-        <li><Icon name="record" />La actividad queda registrada con fecha y hora.</li>
-        <li><Icon name="restore" />Al terminar, tu ordenador vuelve a la normalidad.</li>
-      </ul>
+    <div className="join">
+      {/* Lado de la marca: el mismo azul de testlock.es y del panel del profesorado */}
+      <aside className="join-side">
+        <svg className="join-lock" viewBox="92 100 328 340" aria-hidden="true">
+          <path d="M140 240a116 116 0 0 1 232 0" />
+          <rect x="232" y="216" width="48" height="220" rx="24" />
+        </svg>
+        <div className="join-pitch enter">
+          <h2>Solo lo que permite tu profesor.</h2>
+          <ul className="facts">
+            <li><Icon name="shield" />Internet se limita a lo que permita el examen.</li>
+            <li><Icon name="record" />La actividad queda registrada con fecha y hora.</li>
+            <li><Icon name="restore" />Al terminar, tu ordenador vuelve a la normalidad.</li>
+          </ul>
+        </div>
+        <p className="join-foot">{version ? `TestLock ${version} · ` : ""}testlock.es</p>
+      </aside>
+
+      <section className="join-main">
+        {update && <UpdateNote update={update} />}
+        <div className="join-form enter-2">
+          <p className="eyebrow">Antes de empezar</p>
+          <h1>Entra al examen</h1>
+          <p className="lead">Escribe tu nombre y el código que te ha dado tu profesor.</p>
+          <form className="stack" onSubmit={join}>
+            <label className="field">
+              <span>Nombre y apellidos</span>
+              <input
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="Lucía Pérez García"
+                autoComplete="name"
+                maxLength={80}
+                disabled={busy}
+                autoFocus={!name}
+              />
+            </label>
+            <label className="field">
+              <span>Código del examen</span>
+              <input
+                className="code-input"
+                value={code}
+                onChange={(e) => setCode(normalize(e.target.value))}
+                placeholder="ABCD2345"
+                autoFocus={!!name}
+                autoComplete="off"
+                spellCheck={false}
+                disabled={busy}
+              />
+            </label>
+            <ErrorNote text={error} />
+            <Button type="submit" busy={busy} block large iconAfter="arrow" disabled={code.length < 6 || name.trim().length < 3}>
+              {step ?? "Entrar al examen"}
+            </Button>
+          </form>
+        </div>
+      </section>
+    </div>
+  );
+}
+
+/** Aviso de versión nueva. En Windows y macOS se instala desde aquí; en Linux, desde la web. */
+function UpdateNote({ update }: { update: UpdateInfo }) {
+  const [progress, setProgress] = useState<number | null | undefined>(undefined);
+  const [error, setError] = useState<string | null>(null);
+  const installing = progress !== undefined;
+
+  async function install() {
+    if (!update.install) return;
+    setError(null);
+    setProgress(null);
+    try {
+      await update.install(setProgress);
+    } catch (e) {
+      setProgress(undefined);
+      setError(`No se ha podido actualizar: ${errorText(e)}`);
+    }
+  }
+
+  return (
+    <div className="update enter" role="status">
+      <span className="icon-tile"><Icon name="save" /></span>
+      <div className="update-text">
+        <b>Hay una versión nueva ({update.version})</b>
+        <span>
+          {error ??
+            (update.install
+              ? installing
+                ? "Descargando e instalando… La app se volverá a abrir sola."
+                : "Tarda menos de un minuto. Hazlo antes del examen."
+              : "Descárgala en testlock.es/descargar antes del examen.")}
+        </span>
+        {installing && (
+          <span className="update-bar" aria-hidden="true">
+            <i style={{ "--k": progress ?? 0.08 } as CSSProperties} className={progress === null ? "busy" : ""} />
+          </span>
+        )}
+      </div>
+      {update.install && (
+        <Button variant="secondary" onClick={install} busy={installing}>
+          {installing ? "Actualizando" : "Actualizar"}
+        </Button>
+      )}
     </div>
   );
 }
