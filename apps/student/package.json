@@ -5,11 +5,14 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "demo": "vite --config vite.demo.config.ts",
     "build": "tsc -b && vite build",
     "typecheck": "tsc -b",
     "tauri": "tauri"
   },
   "dependencies": {
+    "@fontsource-variable/jetbrains-mono": "^5.3.1",
+    "@fontsource-variable/manrope": "^5.3.2",
     "@supabase/supabase-js": "^2.49.0",
     "@tauri-apps/api": "^2.2.0",
     "@tauri-apps/plugin-dialog": "^2.2.0",

@@ -30,21 +30,22 @@ export function Finished({ status, onDone }: { status: AgentStatus; onDone: () =
   }
 
   return (
-    <Card className="enter">
-      <div className="done-mark" aria-hidden>✓</div>
+    <Card className="done enter">
+      <svg className="check" viewBox="0 0 72 72" aria-hidden="true">
+        <circle cx="36" cy="36" r="34" />
+        <path d="M24 37l8 8 16-17" />
+      </svg>
       <h1>Examen terminado</h1>
-      <p className="muted">{REASONS[status.finish_reason ?? ""] ?? "La sesión ha finalizado."}</p>
-      <p>Tu ordenador ya no tiene restricciones.</p>
+      <p className="lead">{REASONS[status.finish_reason ?? ""] ?? "La sesión ha finalizado."}</p>
+      <p className="muted">Tu ordenador ya no tiene restricciones.</p>
       {pending > 0 ? (
-        <Chip tone="warn">
-          Quedan {pending} registros por enviar. Mantén la conexión unos minutos; se envían solos.
-        </Chip>
+        <Chip tone="warn">Quedan {pending} registros por enviar. Mantén la conexión unos minutos.</Chip>
       ) : (
         <Chip tone="ok">Todo el registro se ha enviado</Chip>
       )}
       <ErrorNote text={error} />
       <div className="row">
-        <Button variant="secondary" onClick={saveLog}>
+        <Button variant="secondary" onClick={saveLog} icon="save">
           {saved ? "Registro guardado" : "Guardar copia del registro"}
         </Button>
         <Button onClick={onDone}>Volver al inicio</Button>

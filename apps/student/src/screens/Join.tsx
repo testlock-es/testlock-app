@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { agent, type AgentStatus, errorText } from "../lib/agent";
 import { supabase, functionError, SUPABASE_URL, SUPABASE_ANON_KEY } from "../lib/supabase";
-import { Button, Card, ErrorNote } from "./ui";
+import { Button, Card, ErrorNote, Icon } from "./ui";
 
 interface JoinResponse {
   session_id: string;
@@ -75,45 +75,50 @@ export function Join({ onJoined }: { onJoined: (st: AgentStatus) => void }) {
   }
 
   return (
-    <Card className="enter">
-      <h1>Entrar al examen</h1>
-      <p className="muted">Escribe tu nombre y el código que te ha dado tu profesor.</p>
-      <form className="stack" onSubmit={join}>
-        <label className="field">
-          <span>Nombre y apellidos</span>
-          <input
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            placeholder="Lucía Pérez García"
-            autoComplete="name"
-            maxLength={80}
-            disabled={busy}
-            autoFocus={!name}
-          />
-        </label>
-        <label className="field">
-          <span>Código del examen</span>
-          <input
-            className="code-input"
-            value={code}
-            onChange={(e) => setCode(normalize(e.target.value))}
-            placeholder="ABCD2345"
-            autoFocus={!!name}
-            autoComplete="off"
-            spellCheck={false}
-            disabled={busy}
-          />
-        </label>
-        <ErrorNote text={error} />
-        <Button type="submit" busy={busy} disabled={code.length < 6 || name.trim().length < 3}>
-          {step ?? "Entrar"}
-        </Button>
-      </form>
-      <ul className="steps muted">
-        <li>Al entrar, el acceso a internet se limitará a lo que permita el examen.</li>
-        <li>Toda la actividad queda registrada con fecha y hora.</li>
-        <li>Al terminar, tu ordenador vuelve a la normalidad automáticamente.</li>
+    <div className="screen">
+      <header className="join-head enter">
+        <p className="eyebrow">Antes de empezar</p>
+        <h1>Entra al examen</h1>
+        <p className="lead">Escribe tu nombre y el código que te ha dado tu profesor.</p>
+      </header>
+      <Card className="join-card enter-2">
+        <form className="stack" onSubmit={join}>
+          <label className="field">
+            <span>Nombre y apellidos</span>
+            <input
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="Lucía Pérez García"
+              autoComplete="name"
+              maxLength={80}
+              disabled={busy}
+              autoFocus={!name}
+            />
+          </label>
+          <label className="field">
+            <span>Código del examen</span>
+            <input
+              className="code-input"
+              value={code}
+              onChange={(e) => setCode(normalize(e.target.value))}
+              placeholder="ABCD2345"
+              autoFocus={!!name}
+              autoComplete="off"
+              spellCheck={false}
+              disabled={busy}
+            />
+          </label>
+          <ErrorNote text={error} />
+          <Button type="submit" busy={busy} block large iconAfter="arrow" disabled={code.length < 6 || name.trim().length < 3}>
+            {step ?? "Entrar al examen"}
+          </Button>
+        </form>
+      </Card>
+      <ul className="facts enter-3">
+        <li><Icon name="shield" />Internet se limita a lo que permita el examen.</li>
+        <li><Icon name="record" />La actividad queda registrada con fecha y hora.</li>
+        <li><Icon name="restore" />Al terminar, tu ordenador vuelve a la normalidad.</li>
       </ul>
-    </Card>
+    </div>
   );
 }

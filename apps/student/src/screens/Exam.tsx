@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { ask, open, save } from "@tauri-apps/plugin-dialog";
 import { agent, type AgentStatus, type InventoryItem, errorText } from "../lib/agent";
 import { formatClock, formatDuration, useNow } from "../lib/time";
-import { Button, Card, Chip, ErrorNote } from "./ui";
+import { Button, Card, Chip, ErrorNote, Icon } from "./ui";
 
 function joinPath(dir: string, name: string) {
   const sep = dir.includes("\\") ? "\\" : "/";
@@ -101,27 +101,36 @@ export function Exam({ status, onChange }: { status: AgentStatus; onChange: () =
       onChange();
     });
 
+  const total = starts !== null && ends !== null ? ends - starts : null;
+  const elapsed = beforeStart || total === null || remaining === null ? 0 : Math.min(1, Math.max(0, 1 - remaining / total));
+  const low = remaining !== null && remaining < 5 * 60_000 && !beforeStart;
+
   return (
-    <div className="exam enter">
-      <Card>
-        <div className="exam-head">
-          <div>
-            <p className="eyebrow">{paper ? "Examen en papel con apuntes" : "Examen en PoliformaT"}</p>
-            <h1>{status.exam_title ?? "Examen"}</h1>
-            <p className="muted">
-              {formatClock(status.starts_at)} – {formatClock(status.ends_at)}
-            </p>
-          </div>
-          <div className={`timer ${remaining !== null && remaining < 5 * 60_000 && !beforeStart ? "timer-low" : ""}`}>
-            <span className="timer-label">{beforeStart ? "Empieza en" : "Queda"}</span>
-            <span className="timer-value">
-              {beforeStart && starts ? formatDuration(starts - now) : remaining !== null ? formatDuration(remaining) : "--:--"}
-            </span>
-          </div>
+    <div className="screen">
+      <Card className="exam-card enter">
+        <p className="eyebrow">{paper ? "Examen en papel con apuntes" : "Examen en PoliformaT"}</p>
+        <h1>{status.exam_title ?? "Examen"}</h1>
+        <p className="exam-time">
+          {status.student_name ? `${status.student_name} · ` : ""}
+          {formatClock(status.starts_at)} – {formatClock(status.ends_at)}
+        </p>
+
+        <div className={`clock${low ? " low" : ""}`} role="timer" aria-live="off">
+          <span className="clock-label">{beforeStart ? "Empieza en" : "Tiempo restante"}</span>
+          <span className="clock-value">
+            {beforeStart && starts ? formatDuration(starts - now) : remaining !== null ? formatDuration(remaining) : "--:--"}
+          </span>
+          <span className="clock-end">
+            {beforeStart ? "Empieza a las" : "Termina a las"}
+            <b>{formatClock(beforeStart ? status.starts_at : status.ends_at)}</b>
+          </span>
+          <span className="clock-bar" aria-hidden="true">
+            <i style={{ "--k": elapsed } as CSSProperties} />
+          </span>
         </div>
 
         <div className="chips">
-          {status.online ? <Chip tone="ok">Conectado</Chip> : <Chip tone="warn">Sin conexión, se guarda todo y se enviará</Chip>}
+          {status.online ? <Chip tone="ok">Conectado</Chip> : <Chip tone="warn">Sin conexión: se guarda todo y se enviará</Chip>}
           {status.firewall_engaged ? <Chip tone="ok">Red restringida</Chip> : <Chip tone="bad">Red sin restringir</Chip>}
           {status.pending_events > 0 && <Chip tone="neutral">{status.pending_events} por enviar</Chip>}
         </div>
@@ -135,28 +144,31 @@ export function Exam({ status, onChange }: { status: AgentStatus; onChange: () =
       </Card>
 
       {!paper && (
-        <Card>
-          <h2>Examen</h2>
-          <p className="muted">Abre PoliformaT desde aquí. Las entregas que hagas quedan registradas en este dispositivo.</p>
-          <div className="row">
-            <Button onClick={openBrowser} busy={busy === "browser"} disabled={beforeStart}>
+        <Card className="action-card enter-2">
+          <h2>
+            <span className="icon-tile"><Icon name="globe" /></span>
+            Tu examen
+          </h2>
+          <p className="lead">Ábrelo desde aquí. Lo que entregues queda registrado en este equipo.</p>
+          <div className="actions">
+            <Button onClick={openBrowser} busy={busy === "browser"} disabled={beforeStart} block large icon="globe">
               Abrir PoliformaT
             </Button>
-            <Button variant="secondary" onClick={prepareSubmission} busy={busy === "receipt"}>
+            <Button variant="secondary" onClick={prepareSubmission} busy={busy === "receipt"} block icon="file">
               Preparar entrega
             </Button>
           </div>
-          <p className="hint">
-            «Preparar entrega» crea un justificante firmado con las huellas de tus archivos. Adjúntalo en la entrega junto con tu
-            trabajo.
-          </p>
+          <p className="hint">«Preparar entrega» crea un justificante firmado con las huellas de tus archivos. Adjúntalo en PoliformaT junto con tu trabajo.</p>
         </Card>
       )}
 
       {paper && (
-        <Card>
-          <h2>Tus apuntes</h2>
-          <p className="muted">
+        <Card className="action-card enter-2">
+          <h2>
+            <span className="icon-tile"><Icon name="folder" /></span>
+            Tus apuntes
+          </h2>
+          <p className="lead">
             Solo puedes abrir los archivos de la carpeta del examen
             {status.exam_folder ? (
               <>
@@ -176,19 +188,19 @@ export function Exam({ status, onChange }: { status: AgentStatus; onChange: () =
               ))}
             </ul>
           ) : (
-            <p className="hint">La carpeta está vacía. Copia ahí los apuntes permitidos antes de empezar.</p>
+            <p className="hint" style={{ margin: "14px 0 10px" }}>La carpeta está vacía. Copia ahí los apuntes permitidos antes de empezar.</p>
           )}
-          <Button variant="ghost" onClick={refreshInventory}>
+          <Button variant="ghost" onClick={refreshInventory} icon="refresh">
             Actualizar lista
           </Button>
         </Card>
       )}
 
-      <div className="row row-end">
-        <Button variant="ghost" onClick={saveLog} busy={busy === "log"}>
+      <div className="footer-actions enter-3">
+        <Button variant="ghost" onClick={saveLog} busy={busy === "log"} icon="save">
           Guardar registro
         </Button>
-        <Button variant="danger" onClick={finish} busy={busy === "finish"}>
+        <Button variant="danger" onClick={finish} busy={busy === "finish"} icon="stop">
           Terminar examen
         </Button>
       </div>
