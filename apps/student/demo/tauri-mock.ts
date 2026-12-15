@@ -7,8 +7,18 @@ const theme = q.get("theme");
 if (theme) localStorage.setItem("testlock-theme", theme);
 if (view === "join" && !localStorage.getItem("testlock-name")) localStorage.setItem("testlock-name", "Lucía Pérez García");
 
+// ?clock=12:41 fija la hora del reloj (para capturas con horas redondas: examen de 12:30 a 14:30).
+const clock = q.get("clock")?.match(/^(\d{1,2}):(\d{2})$/);
+if (clock) {
+  const target = new Date();
+  target.setHours(+clock[1], +clock[2], 5, 0);
+  const shift = target.getTime() - Date.now();
+  const real = Date.now.bind(Date);
+  Date.now = () => real() + shift;
+}
 const now = Date.now();
 const iso = (min: number) => new Date(now + min * 60_000).toISOString();
+const at = (hm: string) => { const d = new Date(now); const [h, m] = hm.split(":"); d.setHours(+h, +m, 0, 0); return d.toISOString(); };
 const paper = view === "paper";
 
 function status() {
@@ -17,7 +27,7 @@ function status() {
     session_id: "demo", student_name: "Lucía Pérez García", config_version: 3, online: true, pending_events: 0, last_error: null,
     firewall: "nftables", firewall_engaged: true, finish_reason: null, config: null,
     exam_title: paper ? "Parcial 2 · Álgebra" : "Parcial 1 · Programación", mode: paper ? "paper" : "poliformat",
-    starts_at: iso(-38), ends_at: iso(82), exam_folder: paper ? "C:\\Users\\lucia\\Examen Álgebra" : null,
+    starts_at: clock ? at("12:30") : iso(-38), ends_at: clock ? at("14:30") : iso(82), exam_folder: paper ? "C:\\Users\\lucia\\Examen Álgebra" : null,
   };
   if (view === "exam" || view === "paper") return { ...base, state: "active" };
   if (view === "finished") return { ...base, state: "finished", finish_reason: "student", firewall_engaged: false };
