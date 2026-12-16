@@ -58,6 +58,8 @@ struct Shared {
     config: Mutex<Option<ExamConfig>>,
     displays: Mutex<Option<usize>>,
     desktops: Mutex<Option<usize>>,
+    /// El alumno ha salido del navegador del examen a otra aplicación (no a TestLock).
+    left: Mutex<bool>,
 }
 
 fn remember_config(app: &AppHandle, status: &Value) {
@@ -195,10 +197,13 @@ async fn open_exam_browser(app: AppHandle) -> Result<(), String> {
     let dl_cfg = cfg.clone();
     let builder = WebviewWindowBuilder::new(&app, "exam", WebviewUrl::External(start))
         .title(format!("{} — TestLock", cfg.title))
+        // Ventana normal y maximizada: el alumno puede volver a TestLock (tiempo, entrega, terminar)
+        // con Alt+Tab o la barra de tareas. La pantalla completa encima de todo dejaba la ventana
+        // en negro en algunos equipos y no dejaba ver nada más.
         .inner_size(1280.0, 860.0)
-        .fullscreen(cfg.browser.kiosk)
-        .always_on_top(cfg.browser.kiosk)
-        .decorations(!cfg.browser.kiosk)
+        .min_inner_size(760.0, 500.0)
+        .maximized(true)
+        .center()
         .initialization_script(&inject_script(&cfg))
         .on_navigation(move |url| {
             let shared = nav_app.state::<Arc<Shared>>();
@@ -241,12 +246,42 @@ async fn open_exam_browser(app: AppHandle) -> Result<(), String> {
             _ => true,
         });
     let window = builder.build().map_err(|e| e.to_string())?;
-    window.on_window_event(|ev| {
+    // Cambiar entre el navegador del examen y la ventana de TestLock no es salir del examen: solo se
+    // informa cuando el foco se va a otra aplicación, y la vuelta solo si antes se informó la salida.
+    let focus_app = app.clone();
+    window.on_window_event(move |ev| {
         if let WindowEvent::Focused(focused) = ev {
             let f = *focused;
-            tauri::async_runtime::spawn(async move { report("focus_change", json!({ "window": "exam", "focused": f })).await });
+            let app = focus_app.clone();
+            tauri::async_runtime::spawn(async move {
+                let shared = app.state::<Arc<Shared>>().inner().clone();
+                if f {
+                    if std::mem::replace(&mut *shared.left.lock().unwrap(), false) {
+                        report("focus_change", json!({ "window": "exam", "focused": true })).await;
+                    }
+                    return;
+                }
+                tokio::time::sleep(Duration::from_millis(400)).await;
+                let ours = app.webview_windows().values().any(|w| w.is_focused().unwrap_or(false));
+                if !ours {
+                    *shared.left.lock().unwrap() = true;
+                    report("focus_change", json!({ "window": "exam", "focused": false })).await;
+                }
+            });
         }
     });
+    Ok(())
+}
+
+/// Vuelve a cargar PoliformaT desde el principio (si la página se queda en blanco o en negro).
+#[tauri::command]
+fn reload_exam_browser(app: AppHandle) -> Result<(), String> {
+    let w = app.get_webview_window("exam").ok_or("La ventana del examen no está abierta.")?;
+    let cfg = app.state::<Arc<Shared>>().config.lock().unwrap().clone().ok_or("No hay ningún examen activo")?;
+    let url: url::Url = cfg.browser.start_url.parse().map_err(|_| "URL de inicio no válida")?;
+    w.navigate(url).map_err(|e| e.to_string())?;
+    let _ = w.unminimize();
+    let _ = w.set_focus();
     Ok(())
 }
 
@@ -404,6 +439,7 @@ pub fn run() {
             save_text_file,
             open_exam_browser,
             close_exam_browser,
+            reload_exam_browser,
             exam_report,
             system_user,
             latest_version,

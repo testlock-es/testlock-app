@@ -3,6 +3,7 @@ import { ask, open, save } from "@tauri-apps/plugin-dialog";
 import { agent, type AgentStatus, type InventoryItem, errorText } from "../lib/agent";
 import { formatClock, formatDuration, useNow } from "../lib/time";
 import { Button, Card, Chip, ErrorNote, Icon } from "./ui";
+import { GuideDialog } from "./Guide";
 
 function joinPath(dir: string, name: string) {
   const sep = dir.includes("\\") ? "\\" : "/";
@@ -22,6 +23,23 @@ export function Exam({ status, onChange }: { status: AgentStatus; onChange: () =
   const [busy, setBusy] = useState<string | null>(null);
   const [inventory, setInventory] = useState<InventoryItem[] | null>(null);
   const lastVersion = useRef(status.config_version);
+  // Las normas se enseñan solas la primera vez que se entra en cada examen.
+  const guideKey = `testlock-guide-${status.session_id ?? "x"}`;
+  const [guide, setGuide] = useState(() => {
+    try {
+      return localStorage.getItem(guideKey) === null;
+    } catch {
+      return false;
+    }
+  });
+  const closeGuide = () => {
+    setGuide(false);
+    try {
+      localStorage.setItem(guideKey, "1");
+    } catch {
+      /* sin almacenamiento: se volverá a mostrar */
+    }
+  };
 
   const starts = status.starts_at ? Date.parse(status.starts_at) : null;
   const ends = status.ends_at ? Date.parse(status.ends_at) : null;
@@ -66,6 +84,7 @@ export function Exam({ status, onChange }: { status: AgentStatus; onChange: () =
   }
 
   const openBrowser = () => run("browser", () => agent.openBrowser());
+  const reloadBrowser = () => run("reload", () => agent.reloadBrowser());
 
   const prepareSubmission = () =>
     run("receipt", async () => {
@@ -107,6 +126,7 @@ export function Exam({ status, onChange }: { status: AgentStatus; onChange: () =
 
   return (
     <div className="exam-layout">
+      <GuideDialog open={guide} onClose={closeGuide} config={status.config} folder={status.exam_folder} />
       <Card className="exam-card enter">
         <p className="eyebrow">{paper ? "Examen en papel con apuntes" : "Examen en PoliformaT"}</p>
         <h1>{status.exam_title ?? "Examen"}</h1>
@@ -133,6 +153,10 @@ export function Exam({ status, onChange }: { status: AgentStatus; onChange: () =
           {status.online ? <Chip tone="ok">Conectado</Chip> : <Chip tone="warn">Sin conexión: se guarda todo y se enviará</Chip>}
           {status.firewall_engaged ? <Chip tone="ok">Red restringida</Chip> : <Chip tone="bad">Red sin restringir</Chip>}
           {status.pending_events > 0 && <Chip tone="neutral">{status.pending_events} por enviar</Chip>}
+          <button type="button" className="chip chip-link" onClick={() => setGuide(true)}>
+            <Icon name="info" />
+            Normas del examen
+          </button>
         </div>
 
         {notice && (
@@ -150,7 +174,7 @@ export function Exam({ status, onChange }: { status: AgentStatus; onChange: () =
             <span className="icon-tile"><Icon name="globe" /></span>
             Tu examen
           </h2>
-          <p className="lead">Ábrelo desde aquí. Lo que entregues queda registrado en este equipo.</p>
+          <p className="lead">Se abre en una ventana aparte. Vuelve aquí cuando quieras con {/Mac/i.test(navigator.platform) ? "⌘ + Tab" : "Alt + Tab"} para ver el tiempo o terminar.</p>
           <div className="actions">
             <Button onClick={openBrowser} busy={busy === "browser"} disabled={beforeStart} block large icon="globe">
               Abrir PoliformaT
@@ -160,6 +184,9 @@ export function Exam({ status, onChange }: { status: AgentStatus; onChange: () =
             </Button>
           </div>
           <p className="hint">«Preparar entrega» crea un justificante firmado con las huellas de tus archivos. Adjúntalo en PoliformaT junto con tu trabajo.</p>
+          <button type="button" className="text-link" onClick={reloadBrowser} disabled={beforeStart || busy === "reload"}>
+            ¿PoliformaT se ha quedado en blanco o en negro? Volver a cargarlo
+          </button>
         </Card>
       )}
 

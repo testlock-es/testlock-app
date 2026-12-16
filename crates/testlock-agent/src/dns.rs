@@ -45,7 +45,7 @@ pub struct DnsProxy {
     pub firewall: Arc<dyn Firewall>,
     pub upstream: Vec<IpAddr>,
     pub on_blocked: BlockedSink,
-    /// Evita inundar el registro: un aviso por dominio cada 30 s.
+    /// Evita inundar el registro: un aviso por dominio cada 10 min.
     last_report: Mutex<HashMap<String, Instant>>,
 }
 
@@ -158,7 +158,7 @@ impl DnsProxy {
         let mut map = self.last_report.lock().unwrap();
         let now = Instant::now();
         match map.get(name) {
-            Some(t) if now.duration_since(*t) < Duration::from_secs(30) => false,
+            Some(t) if now.duration_since(*t) < Duration::from_secs(600) => false,
             _ => {
                 map.insert(name.to_string(), now);
                 true

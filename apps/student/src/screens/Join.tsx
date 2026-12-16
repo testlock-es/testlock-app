@@ -3,6 +3,7 @@ import { agent, type AgentStatus, errorText } from "../lib/agent";
 import { supabase, functionError, SUPABASE_URL, SUPABASE_ANON_KEY } from "../lib/supabase";
 import { Button, ErrorNote, Icon } from "./ui";
 import type { UpdateInfo } from "../lib/update";
+import { GuideDialog } from "./Guide";
 
 interface JoinResponse {
   session_id: string;
@@ -28,6 +29,7 @@ export function Join({ onJoined, update, version }: { onJoined: (st: AgentStatus
   const [busy, setBusy] = useState(false);
   const [step, setStep] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [guide, setGuide] = useState(false);
 
   async function join(e: FormEvent) {
     e.preventDefault();
@@ -77,6 +79,7 @@ export function Join({ onJoined, update, version }: { onJoined: (st: AgentStatus
 
   return (
     <div className="join">
+      <GuideDialog open={guide} onClose={() => setGuide(false)} config={null} />
       {/* Lado de la marca: el mismo azul de testlock.es y del panel del profesorado */}
       <aside className="join-side">
         <svg className="join-lock" viewBox="92 100 328 340" aria-hidden="true">
@@ -90,6 +93,10 @@ export function Join({ onJoined, update, version }: { onJoined: (st: AgentStatus
             <li><Icon name="record" />La actividad queda registrada con fecha y hora.</li>
             <li><Icon name="restore" />Al terminar, tu ordenador vuelve a la normalidad.</li>
           </ul>
+          <button type="button" className="side-link" onClick={() => setGuide(true)}>
+            ¿Cómo funciona un examen con TestLock?
+            <Icon name="arrow" />
+          </button>
         </div>
         <p className="join-foot">{version ? `TestLock ${version} · ` : ""}testlock.es</p>
       </aside>
@@ -141,6 +148,7 @@ export function Join({ onJoined, update, version }: { onJoined: (st: AgentStatus
 function UpdateNote({ update }: { update: UpdateInfo }) {
   const [progress, setProgress] = useState<number | null | undefined>(undefined);
   const [error, setError] = useState<string | null>(null);
+  const [guide, setGuide] = useState(false);
   const installing = progress !== undefined;
 
   async function install() {

@@ -27,6 +27,7 @@ const ICONS = {
   stop: <><circle cx="12" cy="12" r="8.5" /><rect x="9" y="9" width="6" height="6" rx="1" /></>,
   alert: <><path d="M12 4l8.5 15h-17z" /><path d="M12 10v4M12 16.8v.2" /></>,
   refresh: <><path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3" /><path d="M19.5 4.5v4h-4" /></>,
+  info: <><circle cx="12" cy="12" r="8.5" /><path d="M12 11v5.5M12 7.8v.2" /></>,
 } as const;
 
 export type IconName = keyof typeof ICONS;

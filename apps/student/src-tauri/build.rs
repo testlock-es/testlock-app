@@ -12,6 +12,7 @@ fn main() {
         "save_text_file",
         "open_exam_browser",
         "close_exam_browser",
+        "reload_exam_browser",
         "exam_report",
         "system_user",
         "latest_version",

@@ -215,6 +215,40 @@ impl SignedConfig {
     }
 }
 
+/// Nombre de programa sin mayúsculas ni extensión: "Discord.exe" → "discord".
+pub fn app_stem(name: &str) -> String {
+    let n = name.trim().to_lowercase();
+    for ext in [".exe", ".app"] {
+        if let Some(s) = n.strip_suffix(ext) {
+            return s.trim().to_string();
+        }
+    }
+    n
+}
+
+/// Coletillas de variantes y ayudantes del mismo programa: DiscordPTB, "ollama app", Teams_helper…
+const APP_VARIANTS: &[&str] = &["ptb", "canary", "beta", "dev", "development", "insiders", "helper", "app", "x64", "64"];
+
+/// ¿El proceso `process` es el programa `pattern`? Sin distinguir mayúsculas ni extensión, y
+/// también sus variantes: "discord" casa con Discord.exe, DiscordPTB.exe y Discord Canary;
+/// "ollama.exe" con "ollama app.exe". "word" no casa con "wordpad".
+pub fn app_name_matches(process: &str, pattern: &str) -> bool {
+    let p = app_stem(process);
+    let t = app_stem(pattern);
+    if t.is_empty() {
+        return false;
+    }
+    if p == t {
+        return true;
+    }
+    let Some(rest) = p.strip_prefix(&t) else { return false };
+    let first = rest.chars().next().unwrap_or(' ');
+    if !first.is_alphanumeric() {
+        return true;
+    }
+    APP_VARIANTS.contains(&rest)
+}
+
 /// "upv.es" casa con upv.es y subdominios; "*.upv.es" solo con subdominios.
 pub fn domain_matches(host: &str, pattern: &str) -> bool {
     let h = host.trim_end_matches('.').to_ascii_lowercase();
@@ -289,18 +323,16 @@ impl ExamConfig {
         out
     }
 
-    /// ¿Este proceso está prohibido en esta plataforma?
+    /// ¿Este proceso está prohibido en esta plataforma? Ver [`app_name_matches`].
     pub fn forbidden_app(&self, process_name: &str, platform: Platform) -> Option<&ForbiddenApp> {
-        let name = process_name.to_ascii_lowercase();
         self.apps
             .forbidden
             .iter()
-            .find(|f| f.name.to_ascii_lowercase() == name && f.platform.map_or(true, |p| p == platform))
+            .find(|f| app_name_matches(process_name, &f.name) && f.platform.map_or(true, |p| p == platform))
     }
 
     pub fn app_allowed(&self, process_name: &str) -> bool {
-        let name = process_name.to_ascii_lowercase();
-        self.apps.allowed.iter().any(|a| a.to_ascii_lowercase() == name)
+        self.apps.allowed.iter().any(|a| app_name_matches(process_name, a))
     }
 
     /// Fin efectivo con minutos extra concedidos al alumno.
@@ -418,5 +450,18 @@ pub(crate) mod tests {
         assert!(cfg.forbidden_app("ChatGPT.exe", Platform::Macos).is_none());
         assert!(cfg.forbidden_app("AnyDesk", Platform::Linux).is_some());
         assert!(cfg.app_allowed("winword.exe"));
+    }
+
+    #[test]
+    fn app_names_and_variants() {
+        assert!(app_name_matches("Discord.exe", "discord"));
+        assert!(app_name_matches("DiscordPTB.exe", "discord"));
+        assert!(app_name_matches("DiscordCanary.exe", "Discord.exe"));
+        assert!(app_name_matches("Discord Helper (Renderer)", "Discord"));
+        assert!(app_name_matches("ollama app.exe", "ollama.exe"));
+        assert!(app_name_matches("ollama", "ollama.exe"));
+        assert!(!app_name_matches("wordpad.exe", "word"));
+        assert!(!app_name_matches("codex.exe", "code"));
+        assert!(!app_name_matches("anything.exe", ""));
     }
 }

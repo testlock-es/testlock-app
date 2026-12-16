@@ -10,9 +10,15 @@ export interface ExamConfig {
   mode: "poliformat" | "paper";
   starts_at: string;
   ends_at: string;
-  browser: { kiosk: boolean; start_url: string; allow_downloads: boolean };
+  browser: { kiosk: boolean; start_url: string; allow_downloads: boolean; allow_clipboard?: boolean };
   files: { enforce: boolean; exam_folder_name: string };
-  network: { allow_ai: boolean };
+  network: { allow_ai: boolean; allowed_domains?: string[]; allowed_ai_domains?: string[]; blocked_domains?: string[] };
+  apps?: {
+    mode: "allowlist" | "denylist";
+    allowed: string[];
+    forbidden: { name: string; kind: "ai" | "remote" | "recorder" | "vpn" | "teacher"; label: string | null }[];
+    kill_forbidden: boolean;
+  };
 }
 
 export interface AgentStatus {
@@ -63,6 +69,7 @@ export const agent = {
   log: () => invoke<Record<string, unknown>>("agent_log"),
   finish: () => invoke<AgentStatus>("agent_finish"),
   openBrowser: () => invoke<void>("open_exam_browser"),
+  reloadBrowser: () => invoke<void>("reload_exam_browser"),
   saveText: (path: string, content: string) => invoke<void>("save_text_file", { path, content }),
   systemUser: () => invoke<{ user: string | null; home: string }>("system_user"),
 };
