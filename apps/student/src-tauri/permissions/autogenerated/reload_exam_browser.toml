@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-reload-exam-browser"
+description = "Enables the reload_exam_browser command without any pre-configured scope."
+commands.allow = ["reload_exam_browser"]
+
+[[permission]]
+identifier = "deny-reload-exam-browser"
+description = "Denies the reload_exam_browser command without any pre-configured scope."
+commands.deny = ["reload_exam_browser"]
