@@ -13,10 +13,17 @@ type View = "loading" | "agent-missing" | "join" | "exam" | "finished";
 
 const UPDATE_EVERY = 6 * 60 * 60 * 1000;
 
+const DISMISSED_KEY = "testlock-finished-dismissed";
+/** Identifica el examen terminado (la sesión; si no la hay, el título y la hora de fin). */
+function finishedKey(s: AgentStatus): string {
+  return s.session_id ?? `${s.exam_title ?? ""}|${s.ends_at ?? ""}`;
+}
+
 export default function App() {
   const [status, setStatus] = useState<AgentStatus | null>(null);
   const [agentError, setAgentError] = useState<string | null>(null);
-  const [dismissedFinished, setDismissedFinished] = useState(false);
+  // Qué examen terminado ya se ha cerrado con «Volver al inicio» (se recuerda al recargar o reabrir la app).
+  const [dismissedFinished, setDismissedFinished] = useState<string | null>(() => localStorage.getItem(DISMISSED_KEY));
   const [update, setUpdate] = useState<UpdateInfo | null>(null);
   const [version, setVersion] = useState<string | null>(null);
 
@@ -44,7 +51,7 @@ export default function App() {
   if (agentError && !status) view = "agent-missing";
   else if (!status) view = "loading";
   else if (status.state === "active") view = "exam";
-  else if (status.state === "finished" && !dismissedFinished) view = "finished";
+  else if (status.state === "finished" && dismissedFinished !== finishedKey(status)) view = "finished";
   else view = "join";
 
   // Actualizaciones: se buscan al abrir la app y cada pocas horas, solo fuera del examen.
@@ -79,13 +86,21 @@ export default function App() {
             update={update}
             version={version}
             onJoined={(st) => {
-              setDismissedFinished(false);
+              setDismissedFinished(null);
+              localStorage.removeItem(DISMISSED_KEY);
               setStatus(st);
             }}
           />
         )}
         {view === "exam" && status && <Exam status={status} onChange={refresh} />}
-        {view === "finished" && status && <Finished status={status} onDone={() => setDismissedFinished(true)} />}
+        {view === "finished" && status && <Finished
+            status={status}
+            onDone={() => {
+              const k = finishedKey(status);
+              localStorage.setItem(DISMISSED_KEY, k);
+              setDismissedFinished(k);
+            }}
+          />}
       </main>
     </div>
   );
