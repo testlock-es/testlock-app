@@ -95,6 +95,8 @@ pub const UI_EVENT_KINDS: &[&str] = &[
     "display_change",
     "desktop_change",
     "agent_warning",
+    "app_closed",
+    "browser_reloaded",
 ];
 
 const SESSION_KEY: &str = "session";

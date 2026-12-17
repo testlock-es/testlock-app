@@ -321,3 +321,13 @@ kbd { font-family: var(--mono); font-size: 0.8em; padding: 0.1em 0.45em; border-
 .text-link { margin-top: 10px; border: 0; padding: 0; background: none; font: inherit; font-size: 0.84rem; font-weight: 600; color: var(--accent); cursor: pointer; text-align: left; }
 .text-link:hover:not(:disabled) { text-decoration: underline; text-underline-offset: 3px; }
 .text-link:disabled { color: var(--muted); cursor: default; }
+
+/* Confirmación propia (terminar examen) */
+.sheet.confirm { width: min(440px, 100%); }
+.confirm-body { padding: 24px 24px 8px; display: grid; gap: 10px; }
+.confirm-body h2 { font-size: 1.2rem; letter-spacing: -0.02em; }
+.confirm-body p { color: var(--muted); font-size: 0.95rem; line-height: 1.5; }
+.confirm-body ul { margin: 2px 0 0; padding-left: 18px; color: var(--muted); font-size: 0.92rem; display: grid; gap: 4px; }
+.confirm-actions { display: flex; justify-content: flex-end; gap: 10px; padding: 16px 24px 22px; }
+.btn-danger-solid { background: var(--bad); color: #fff; }
+.btn-danger-solid:hover:not(:disabled) { background: color-mix(in srgb, var(--bad) 86%, #000); }

@@ -11,6 +11,8 @@ use tauri::webview::DownloadEvent;
 use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 use testlock_core::config::ExamConfig;
 
+mod guard;
+
 // ---------------------------------------------------------------------------------------------
 // Cliente IPC del agente
 // ---------------------------------------------------------------------------------------------
@@ -425,6 +427,7 @@ pub fn run() {
         .setup(|app| {
             size_main_window(app);
             watch_displays(app.handle().clone());
+            guard::spawn(app.handle().clone());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![

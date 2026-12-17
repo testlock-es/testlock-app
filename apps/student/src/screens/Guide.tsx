@@ -52,8 +52,9 @@ function ExamRules({ cfg, folder }: { cfg: ExamConfig; folder: string | null }) 
       )}
       <Rule ok={webs.length > 0 ? true : null}>
         {paper ? "Internet está limitado. " : ""}
-        Se abren PoliformaT y la web de la UPV{webs.length > 0 ? <>, y además: <b>{listText(webs)}</b></> : ""}. Cualquier otra web no carga.
+        Se abren PoliformaT y la web de la UPV{webs.length > 0 ? <>, y además: <b>{listText(webs)}</b></> : ""}. Cualquier otra web no carga, tampoco en tus navegadores.
       </Rule>
+      <Rule ok={null}>Si tienes un navegador abierto (Chrome, Edge, Firefox…), al empezar se reinicia y recupera tus pestañas: solo cargarán las webs permitidas.</Rule>
       {cfg.network.allow_ai ? (
         <Rule ok={true}>Puedes usar asistentes de IA.</Rule>
       ) : aiOk.length > 0 ? (
@@ -66,10 +67,10 @@ function ExamRules({ cfg, folder }: { cfg: ExamConfig; folder: string | null }) 
       {apps?.mode === "allowlist" ? (
         apps.allowed.length > 0 ? (
           <Rule ok={true}>
-            Programas que puedes usar: <b>{listText(apps.allowed)}</b>. Si abres otro, se anota para tu profesor.
+            Programas que puedes usar: <b>{listText(apps.allowed)}</b>. Las ventanas de cualquier otro se cierran solas, así que guarda lo que tengas abierto antes de empezar.
           </Rule>
         ) : (
-          <Rule ok={null}>No necesitas otros programas. Si abres alguno, se anota para tu profesor (no pasa nada por los que ya estaban abiertos).</Rule>
+          <Rule ok={null}>No necesitas otros programas: las ventanas de los que abras se cierran solas. Guarda lo que tengas abierto antes de empezar.</Rule>
         )
       ) : (
         <Rule ok={true}>Puedes usar tus programas, salvo los prohibidos.</Rule>
@@ -78,7 +79,7 @@ function ExamRules({ cfg, folder }: { cfg: ExamConfig; folder: string | null }) 
         <Rule ok={false}>
           Prohibidos: {teacherForbidden.length > 0 && <b>{listText(teacherForbidden)}</b>}
           {teacherForbidden.length > 0 && kinds.length > 0 ? " y programas de " : kinds.length > 0 ? "programas de " : ""}
-          {listText(kinds)}. {apps?.kill_forbidden ? "Si abres uno, TestLock lo cierra." : "Si abres uno, se avisa a tu profesor."}
+          {listText(kinds)}. Si abres uno, TestLock lo cierra al momento.
         </Rule>
       )}
       {cfg.files.enforce && (

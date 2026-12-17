@@ -1,5 +1,5 @@
 //! Apertura y cierre de aplicaciones (sondeo cada segundo con sysinfo, igual en los tres SO).
-//! Las apps prohibidas se cierran si la configuración lo indica.
+//! Las apps prohibidas se cierran siempre, en cuanto aparecen.
 //!
 //! Se informa por programa, no por proceso: un navegador abre decenas de procesos y eso no son
 //! decenas de aperturas. Un programa prohibido que el sistema vuelve a lanzar (una app de bandeja
@@ -130,11 +130,9 @@ impl ProcessMonitor {
             let forbidden = if is_new { cfg.forbidden_app(&name, self.platform).cloned() } else { None };
 
             if let Some(f) = &forbidden {
-                // Si hay que cerrarlo, no se guarda en `seen`: si sobrevive, se reintenta en el siguiente sondeo.
-                let killed = cfg.apps.kill_forbidden && p.kill();
-                if !cfg.apps.kill_forbidden {
-                    seen.insert(*pid, Known { stem: stem.clone(), user_app: false });
-                }
+                // Lo prohibido siempre se cierra (también con configuraciones antiguas que lo tenían
+                // desactivado). No se guarda en `seen`: si sobrevive, se reintenta en el siguiente sondeo.
+                let killed = p.kill();
                 let first_try = self.tried.insert(*pid);
                 match self.kills.get_mut(&stem) {
                     // Ya se avisó de este programa: se cierra en silencio y se resume cada poco.

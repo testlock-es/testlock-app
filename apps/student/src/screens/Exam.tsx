@@ -1,5 +1,7 @@
-import { useEffect, useRef, useState, type CSSProperties } from "react";
-import { ask, open, save } from "@tauri-apps/plugin-dialog";
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
+import { open, save } from "@tauri-apps/plugin-dialog";
+import { ConfirmDialog } from "./Confirm";
+import { listen } from "@tauri-apps/api/event";
 import { agent, type AgentStatus, type InventoryItem, errorText } from "../lib/agent";
 import { formatClock, formatDuration, useNow } from "../lib/time";
 import { Button, Card, Chip, ErrorNote, Icon } from "./ui";
@@ -20,6 +22,17 @@ export function Exam({ status, onChange }: { status: AgentStatus; onChange: () =
   const now = useNow();
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  // Avisos del vigilante de ventanas (programas cerrados, navegadores reiniciados).
+  useEffect(() => {
+    let stop: (() => void) | undefined;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    void listen<string>("guard-notice", (e) => {
+      setNotice(e.payload);
+      clearTimeout(timer);
+      timer = setTimeout(() => setNotice(null), 8000);
+    }).then((u) => (stop = u));
+    return () => { stop?.(); clearTimeout(timer); };
+  }, []);
   const [busy, setBusy] = useState<string | null>(null);
   const [inventory, setInventory] = useState<InventoryItem[] | null>(null);
   const lastVersion = useRef(status.config_version);
@@ -107,18 +120,20 @@ export function Exam({ status, onChange }: { status: AgentStatus; onChange: () =
       setNotice(log.seal ? "Copia del registro guardada y sellada por el servidor." : "Copia guardada, pero sin sello del servidor (¿sin conexión?). Vuelve a guardarla cuando tengas internet.");
     });
 
-  const finish = () =>
-    run("finish", async () => {
-      const ok = await ask("¿Seguro que quieres terminar? Asegúrate de haber entregado el examen en PoliformaT.", {
-        title: "Terminar examen",
-        kind: "warning",
-        okLabel: "Terminar",
-        cancelLabel: "Seguir",
-      });
+  const [asking, setAsking] = useState(false);
+  const finish = () => setAsking(true);
+  const answerFinish = useCallback(
+    (ok: boolean) => {
+      setAsking(false);
       if (!ok) return;
-      await agent.finish();
-      onChange();
-    });
+      void run("finish", async () => {
+        await agent.finish();
+        onChange();
+      });
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [onChange],
+  );
 
   const total = starts !== null && ends !== null ? ends - starts : null;
   const elapsed = beforeStart || total === null || remaining === null ? 0 : Math.min(1, Math.max(0, 1 - remaining / total));
@@ -127,6 +142,13 @@ export function Exam({ status, onChange }: { status: AgentStatus; onChange: () =
   return (
     <div className="exam-layout">
       <GuideDialog open={guide} onClose={closeGuide} config={status.config} folder={status.exam_folder} />
+      <ConfirmDialog open={asking} title="¿Terminar el examen?" confirm="Terminar examen" cancel="Seguir con el examen" danger onAnswer={answerFinish}>
+        <p>Al terminar se quitan las restricciones del ordenador y ya no podrás volver a entrar.</p>
+        <ul>
+          {paper ? <li>Entrega tu examen en papel al profesor.</li> : <li>Comprueba que has entregado el examen en PoliformaT.</li>}
+          <li>Si te falta algo por guardar, hazlo antes.</li>
+        </ul>
+      </ConfirmDialog>
       <Card className="exam-card enter">
         <p className="eyebrow">{paper ? "Examen en papel con apuntes" : "Examen en PoliformaT"}</p>
         <h1>{status.exam_title ?? "Examen"}</h1>
