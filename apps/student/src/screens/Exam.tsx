@@ -196,17 +196,21 @@ export function Exam({ status, onChange }: { status: AgentStatus; onChange: () =
             <span className="icon-tile"><Icon name="globe" /></span>
             Tu examen
           </h2>
-          <p className="lead">Se abre en una ventana aparte. Vuelve aquí cuando quieras con {/Mac/i.test(navigator.platform) ? "⌘ + Tab" : "Alt + Tab"} para ver el tiempo o terminar.</p>
+          <p className="lead">
+            {beforeStart
+              ? "Puedes abrir ya el navegador del examen y dejar preparadas tus pestañas: solo cargan las webs permitidas."
+              : <>El navegador del examen tiene pestañas y solo abre las webs permitidas. Vuelve aquí con {/Mac/i.test(navigator.platform) ? "⌘ + Tab" : "Alt + Tab"} para ver el tiempo o terminar.</>}
+          </p>
           <div className="actions">
-            <Button onClick={openBrowser} busy={busy === "browser"} disabled={beforeStart} block large icon="globe">
-              Abrir PoliformaT
+            <Button onClick={openBrowser} busy={busy === "browser"} block large icon="globe">
+              {beforeStart ? "Preparar el navegador" : "Abrir el navegador del examen"}
             </Button>
             <Button variant="secondary" onClick={prepareSubmission} busy={busy === "receipt"} block icon="file">
               Preparar entrega
             </Button>
           </div>
           <p className="hint">«Preparar entrega» crea un justificante firmado con las huellas de tus archivos. Adjúntalo en PoliformaT junto con tu trabajo.</p>
-          <button type="button" className="text-link" onClick={reloadBrowser} disabled={beforeStart || busy === "reload"}>
+          <button type="button" className="text-link" onClick={reloadBrowser} disabled={busy === "reload"}>
             ¿PoliformaT se ha quedado en blanco o en negro? Volver a cargarlo
           </button>
         </Card>

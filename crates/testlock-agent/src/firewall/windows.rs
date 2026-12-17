@@ -22,6 +22,9 @@ struct Engine {
     handle: HANDLE,
     /// Filtros de IP permitidas añadidos dinámicamente.
     allow_filters: Vec<u64>,
+    /// IP que ya tienen regla: cada respuesta DNS repetía las mismas y el cortafuegos se llenaba de
+    /// reglas duplicadas, lo que hacía cada conexión más lenta.
+    allowed: std::collections::HashSet<IpAddr>,
 }
 
 unsafe impl Send for Engine {}
@@ -135,7 +138,7 @@ impl WfpFirewall {
 
         let mut blob = app_id as *mut core::ffi::c_void;
         FwpmFreeMemory0(&mut blob);
-        Ok(Engine { handle, allow_filters: Vec::new() })
+        Ok(Engine { handle, allow_filters: Vec::new(), allowed: std::collections::HashSet::new() })
     }
 
     fn interfaces_dns() -> Vec<(String, String)> {
@@ -189,6 +192,9 @@ impl Firewall for WfpFirewall {
         let mut guard = self.engine.lock().unwrap();
         let Some(engine) = guard.as_mut() else { return Ok(()) };
         for ip in ips {
+            if !engine.allowed.insert(*ip) {
+                continue;
+            }
             unsafe {
                 let id = match ip {
                     IpAddr::V4(v4) => {

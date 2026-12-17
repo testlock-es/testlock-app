@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Navegador del examen</title>
+  </head>
+  <body class="bar-body">
+    <div class="bar-tabs" role="tablist" aria-label="Pestañas" id="tabs"></div>
+    <form class="bar-tools" id="nav">
+      <button type="button" class="bar-btn" data-act="back" aria-label="Atrás" title="Atrás"><svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6" /></svg></button>
+      <button type="button" class="bar-btn" data-act="forward" aria-label="Adelante" title="Adelante"><svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6" /></svg></button>
+      <button type="button" class="bar-btn" data-act="reload" aria-label="Recargar" title="Recargar"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.34-5.66M20 4v5h-5" /></svg></button>
+      <button type="button" class="bar-btn" data-act="home" aria-label="Página de inicio del examen" title="Página de inicio del examen"><svg viewBox="0 0 24 24"><path d="M4 11l8-7 8 7M6 10v10h12V10" /></svg></button>
+      <div class="bar-address">
+        <svg class="bar-lock" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2" /><path d="M8 11V8a4 4 0 0 1 8 0v3" /></svg>
+        <input id="address" aria-label="Dirección web" autocomplete="off" spellcheck="false" placeholder="Escribe una dirección permitida" />
+      </div>
+      <span class="bar-notice" id="notice" role="status" aria-live="polite"></span>
+    </form>
+    <script type="module" src="/src/browser.ts"></script>
+  </body>
+</html>

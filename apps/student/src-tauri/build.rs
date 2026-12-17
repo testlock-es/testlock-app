@@ -16,6 +16,12 @@ fn main() {
         "exam_report",
         "system_user",
         "latest_version",
+        "browser_state",
+        "browser_select",
+        "browser_close_tab",
+        "browser_new_tab",
+        "browser_go",
+        "browser_action",
     ])))
     .expect("tauri build");
 }

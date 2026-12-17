@@ -46,7 +46,7 @@ function ExamRules({ cfg, folder }: { cfg: ExamConfig; folder: string | null }) 
     <ul className="rules">
       {!paper && (
         <Rule ok={true}>
-          Haz el examen en la ventana de PoliformaT que abre <b>«Abrir PoliformaT»</b>. Para volver aquí y ver el tiempo, usa{" "}
+          Haz el examen en el navegador de TestLock (<b>«Abrir el navegador del examen»</b>): tiene pestañas y puedes prepararlo antes de empezar. Para volver aquí y ver el tiempo, usa{" "}
           <kbd>{MOD}</kbd> o la barra de tareas.
         </Rule>
       )}

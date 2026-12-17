@@ -11,6 +11,7 @@ export default mergeConfig(
         "@tauri-apps/api/core": fileURLToPath(new URL("./demo/tauri-mock.ts", import.meta.url)),
         "@tauri-apps/plugin-dialog": fileURLToPath(new URL("./demo/dialog-mock.ts", import.meta.url)),
         "@tauri-apps/api/app": fileURLToPath(new URL("./demo/app-mock.ts", import.meta.url)),
+        "@tauri-apps/api/event": fileURLToPath(new URL("./demo/event-mock.ts", import.meta.url)),
         "@tauri-apps/api/window": fileURLToPath(new URL("./demo/window-mock.ts", import.meta.url)),
         "@tauri-apps/plugin-updater": fileURLToPath(new URL("./demo/updater-mock.ts", import.meta.url)),
         "@tauri-apps/plugin-process": fileURLToPath(new URL("./demo/process-mock.ts", import.meta.url)),

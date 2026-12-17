@@ -1,0 +1,15 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "exam-bar",
+  "description": "Barra del navegador del examen (pestañas y dirección). Es local: las webs no pueden usarla.",
+  "webviews": ["exam-bar"],
+  "permissions": [
+    "core:event:default",
+    "allow-browser-state",
+    "allow-browser-select",
+    "allow-browser-close-tab",
+    "allow-browser-new-tab",
+    "allow-browser-go",
+    "allow-browser-action"
+  ]
+}

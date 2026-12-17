@@ -331,3 +331,14 @@ kbd { font-family: var(--mono); font-size: 0.8em; padding: 0.1em 0.45em; border-
 .confirm-actions { display: flex; justify-content: flex-end; gap: 10px; padding: 16px 24px 22px; }
 .btn-danger-solid { background: var(--bad); color: #fff; }
 .btn-danger-solid:hover:not(:disabled) { background: color-mix(in srgb, var(--bad) 86%, #000); }
+
+/* Normas: siempre caben en la ventana (dos columnas cuando hay anchura; si no, se desplaza dentro) */
+.sheet-backdrop { padding: 20px; }
+.sheet:not(.confirm) { width: min(980px, 100%); max-height: calc(100vh - 40px); max-height: calc(100dvh - 40px); }
+.sheet-body { min-height: 0; }
+@media (min-width: 860px) {
+  /* «Durante el examen» (la lista larga) a la izquierda; lo demás, a la derecha. */
+  .sheet-body { grid-template-columns: 1.15fr 1fr; column-gap: 32px; align-items: start; align-content: start; }
+  .sheet-body > section:nth-child(2) { grid-column: 1; grid-row: 1 / span 4; }
+  .sheet-body > section:not(:nth-child(2)) { grid-column: 2; }
+}

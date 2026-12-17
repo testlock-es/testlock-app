@@ -166,20 +166,29 @@ impl DnsProxy {
         }
     }
 
+    /// Pregunta a todos los servidores DNS a la vez y se queda con la primera respuesta. Antes se
+    /// probaban de uno en uno con 3 s de espera: si el primero era de un adaptador desconectado (VPN,
+    /// máquina virtual…), cada web tardaba segundos en empezar a cargar.
     async fn forward(&self, query: &[u8]) -> Option<Vec<u8>> {
-        for server in &self.upstream {
-            let bind: SocketAddr = if server.is_ipv4() { "0.0.0.0:0".parse().unwrap() } else { "[::]:0".parse().unwrap() };
-            let Ok(sock) = UdpSocket::bind(bind).await else { continue };
-            if sock.send_to(query, SocketAddr::new(*server, 53)).await.is_err() {
-                continue;
-            }
-            let mut buf = vec![0u8; 4096];
-            if let Ok(Ok((n, _))) = tokio::time::timeout(Duration::from_secs(3), sock.recv_from(&mut buf)).await {
-                buf.truncate(n);
-                return Some(buf);
-            }
+        let (tx, mut rx) = tokio::sync::mpsc::channel::<Vec<u8>>(1);
+        for server in self.upstream.clone() {
+            let tx = tx.clone();
+            let q = query.to_vec();
+            tokio::spawn(async move {
+                let bind: SocketAddr = if server.is_ipv4() { "0.0.0.0:0".parse().unwrap() } else { "[::]:0".parse().unwrap() };
+                let Ok(sock) = UdpSocket::bind(bind).await else { return };
+                if sock.send_to(&q, SocketAddr::new(server, 53)).await.is_err() {
+                    return;
+                }
+                let mut buf = vec![0u8; 4096];
+                if let Ok(Ok((n, _))) = tokio::time::timeout(Duration::from_secs(3), sock.recv_from(&mut buf)).await {
+                    buf.truncate(n);
+                    let _ = tx.try_send(buf);
+                }
+            });
         }
-        None
+        drop(tx);
+        tokio::time::timeout(Duration::from_secs(3), rx.recv()).await.ok().flatten()
     }
 }
 

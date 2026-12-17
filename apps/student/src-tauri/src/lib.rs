@@ -7,10 +7,10 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use tauri::webview::DownloadEvent;
-use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder, WindowEvent};
+use tauri::{AppHandle, Manager};
 use testlock_core::config::ExamConfig;
 
+mod browser;
 mod guard;
 
 // ---------------------------------------------------------------------------------------------
@@ -56,20 +56,23 @@ async fn agent_call(method: &str, path: &str, body: Option<Value>) -> Result<Val
 
 /// Última configuración conocida (para decidir la navegación sin esperar al agente).
 #[derive(Default)]
-struct Shared {
+pub(crate) struct Shared {
     config: Mutex<Option<ExamConfig>>,
     displays: Mutex<Option<usize>>,
     desktops: Mutex<Option<usize>>,
     /// El alumno ha salido del navegador del examen a otra aplicación (no a TestLock).
     left: Mutex<bool>,
+    /// Pestañas del navegador del examen.
+    tabs: Mutex<browser::Tabs>,
 }
 
 fn remember_config(app: &AppHandle, status: &Value) {
     let cfg: Option<ExamConfig> = status.get("config").cloned().and_then(|c| serde_json::from_value(c).ok());
     *app.state::<Arc<Shared>>().config.lock().unwrap() = cfg;
+    browser::recheck(app);
 }
 
-async fn report(kind: &str, payload: Value) {
+pub(crate) async fn report(kind: &str, payload: Value) {
     let _ = agent_call("POST", "/event", Some(json!({ "kind": kind, "payload": payload }))).await;
 }
 
@@ -141,9 +144,7 @@ async fn agent_log() -> Result<Value, String> {
 
 #[tauri::command]
 async fn agent_finish(app: AppHandle) -> Result<Value, String> {
-    if let Some(w) = app.get_webview_window("exam") {
-        let _ = w.destroy();
-    }
+    browser::close(&app);
     agent_call("POST", "/finish", Some(json!({ "reason": "student" }))).await
 }
 
@@ -173,7 +174,7 @@ async fn exam_report(kind: String, payload: Value) -> Result<(), String> {
 
 const INJECT: &str = include_str!("inject.js");
 
-fn inject_script(cfg: &ExamConfig) -> String {
+pub(crate) fn inject_script(cfg: &ExamConfig) -> String {
     let settings = json!({
         "sel": cfg.browser.submission,
         "allow_clipboard": cfg.browser.allow_clipboard,
@@ -184,116 +185,22 @@ fn inject_script(cfg: &ExamConfig) -> String {
 
 #[tauri::command]
 async fn open_exam_browser(app: AppHandle) -> Result<(), String> {
-    if let Some(w) = app.get_webview_window("exam") {
-        let _ = w.unminimize();
-        let _ = w.set_focus();
-        return Ok(());
-    }
     let st = agent_call("GET", "/status", None).await?;
     remember_config(&app, &st);
-    let cfg = app.state::<Arc<Shared>>().config.lock().unwrap().clone().ok_or("No hay ningún examen activo")?;
-    let start: url::Url = cfg.browser.start_url.parse().map_err(|_| "URL de inicio no válida")?;
     let exam_folder = st.get("exam_folder").and_then(|v| v.as_str()).map(PathBuf::from);
-
-    let nav_app = app.clone();
-    let dl_cfg = cfg.clone();
-    let builder = WebviewWindowBuilder::new(&app, "exam", WebviewUrl::External(start))
-        .title(format!("{} — TestLock", cfg.title))
-        // Ventana normal y maximizada: el alumno puede volver a TestLock (tiempo, entrega, terminar)
-        // con Alt+Tab o la barra de tareas. La pantalla completa encima de todo dejaba la ventana
-        // en negro en algunos equipos y no dejaba ver nada más.
-        .inner_size(1280.0, 860.0)
-        .min_inner_size(760.0, 500.0)
-        .maximized(true)
-        .center()
-        .initialization_script(&inject_script(&cfg))
-        .on_navigation(move |url| {
-            let shared = nav_app.state::<Arc<Shared>>();
-            let cfg = shared.config.lock().unwrap().clone();
-            let href = url.to_string();
-            let allowed = match (&cfg, url.scheme()) {
-                (_, "about" | "data" | "blob") => true,
-                (Some(c), "https" | "http") => c.url_verdict(&href).allowed(),
-                _ => false,
-            };
-            let kind = if allowed { "url_visit" } else { "url_blocked" };
-            tauri::async_runtime::spawn(async move { report(kind, json!({ "url": href, "source": "exam_browser" })).await });
-            allowed
-        })
-        .on_download(move |_webview, event| match event {
-            DownloadEvent::Requested { url, destination } => {
-                if !dl_cfg.browser.allow_downloads {
-                    let u = url.to_string();
-                    tauri::async_runtime::spawn(async move { report("url_blocked", json!({ "url": u, "reason": "download" })).await });
-                    return false;
-                }
-                // Lo descargado de PoliformaT va a la carpeta del examen (cuenta como permitido).
-                if let (Some(folder), Some(name)) = (&exam_folder, destination.file_name().map(|n| n.to_owned())) {
-                    let _ = std::fs::create_dir_all(folder);
-                    *destination = folder.join(name);
-                }
-                true
-            }
-            DownloadEvent::Finished { url, path, success } => {
-                if success {
-                    let name = path.as_ref().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().to_string());
-                    let u = url.to_string();
-                    let p = path.map(|p| p.to_string_lossy().to_string());
-                    tauri::async_runtime::spawn(async move {
-                        report("download", json!({ "url": u, "name": name, "path": p })).await
-                    });
-                }
-                true
-            }
-            _ => true,
-        });
-    let window = builder.build().map_err(|e| e.to_string())?;
-    // Cambiar entre el navegador del examen y la ventana de TestLock no es salir del examen: solo se
-    // informa cuando el foco se va a otra aplicación, y la vuelta solo si antes se informó la salida.
-    let focus_app = app.clone();
-    window.on_window_event(move |ev| {
-        if let WindowEvent::Focused(focused) = ev {
-            let f = *focused;
-            let app = focus_app.clone();
-            tauri::async_runtime::spawn(async move {
-                let shared = app.state::<Arc<Shared>>().inner().clone();
-                if f {
-                    if std::mem::replace(&mut *shared.left.lock().unwrap(), false) {
-                        report("focus_change", json!({ "window": "exam", "focused": true })).await;
-                    }
-                    return;
-                }
-                tokio::time::sleep(Duration::from_millis(400)).await;
-                let ours = app.webview_windows().values().any(|w| w.is_focused().unwrap_or(false));
-                if !ours {
-                    *shared.left.lock().unwrap() = true;
-                    report("focus_change", json!({ "window": "exam", "focused": false })).await;
-                }
-            });
-        }
-    });
-    Ok(())
+    browser::open(&app, exam_folder).await
 }
 
-/// Vuelve a cargar PoliformaT desde el principio (si la página se queda en blanco o en negro).
+/// Vuelve a cargar PoliformaT en la pestaña activa (si la página se queda en blanco o en negro).
 #[tauri::command]
 fn reload_exam_browser(app: AppHandle) -> Result<(), String> {
-    let w = app.get_webview_window("exam").ok_or("La ventana del examen no está abierta.")?;
-    let cfg = app.state::<Arc<Shared>>().config.lock().unwrap().clone().ok_or("No hay ningún examen activo")?;
-    let url: url::Url = cfg.browser.start_url.parse().map_err(|_| "URL de inicio no válida")?;
-    w.navigate(url).map_err(|e| e.to_string())?;
-    let _ = w.unminimize();
-    let _ = w.set_focus();
-    Ok(())
+    browser::reload_home(&app)
 }
 
 #[tauri::command]
 fn close_exam_browser(app: AppHandle) {
-    if let Some(w) = app.get_webview_window("exam") {
-        let _ = w.destroy();
-    }
+    browser::close(&app);
 }
-
 /// Vigila el número de pantallas mientras hay examen.
 fn watch_displays(app: AppHandle) {
     tauri::async_runtime::spawn(async move {
@@ -445,6 +352,12 @@ pub fn run() {
             reload_exam_browser,
             exam_report,
             system_user,
+            browser::browser_state,
+            browser::browser_select,
+            browser::browser_close_tab,
+            browser::browser_new_tab,
+            browser::browser_go,
+            browser::browser_action,
             latest_version,
         ])
         .run(tauri::generate_context!())
