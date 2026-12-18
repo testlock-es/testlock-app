@@ -27,36 +27,42 @@
       </form>
     </header>
 
-    <main class="home" id="home" hidden>
-      <div class="home-inner">
-        <p class="home-eyebrow">
-          <svg viewBox="0 0 512 512" aria-hidden="true"><rect width="512" height="512" rx="112" fill="currentColor" /><path d="M140 240a116 116 0 0 1 232 0" fill="none" stroke="#fff" stroke-width="48" stroke-linecap="round" /><rect x="232" y="216" width="48" height="196" rx="24" fill="#fff" /></svg>
-          Navegador del examen
-        </p>
-        <h1 class="home-title" id="home-title"></h1>
-        <div class="home-search">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="M20 20l-4-4" /></svg>
-          <input id="q" autocomplete="off" spellcheck="false" role="combobox" aria-autocomplete="list" aria-controls="results" aria-expanded="false" aria-label="Buscar entre las webs permitidas" placeholder="Busca entre las webs permitidas o escribe una dirección" />
+    <div class="stage" id="stage">
+      <main class="home" id="home" aria-hidden="true">
+        <div class="home-inner">
+          <p class="home-title" id="home-title"></p>
+          <div class="home-search">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="M20 20l-4-4" /></svg>
+            <input id="q" autocomplete="off" spellcheck="false" role="combobox" aria-autocomplete="list" aria-controls="results" aria-expanded="false" aria-label="Buscar entre las webs permitidas" placeholder="Busca una web permitida o escribe su dirección" />
+            <kbd class="home-search-key" aria-hidden="true">Intro</kbd>
+          </div>
+          <div class="home-deck">
+            <ul class="home-results" id="results" role="listbox" aria-label="Resultados"></ul>
+            <section class="home-block" id="sites-block" aria-label="Webs permitidas en este examen">
+              <div class="home-grid" id="sites"></div>
+              <p class="home-more" id="more" hidden></p>
+              <div class="home-recent-wrap" id="recent-block" hidden>
+                <h2>Visitadas en este examen</h2>
+                <ul class="home-recent" id="recent"></ul>
+              </div>
+            </section>
+          </div>
         </div>
-        <ul class="home-results" id="results" role="listbox" aria-label="Resultados" hidden></ul>
-        <section class="home-block" id="sites-block">
-          <h2>Webs permitidas en este examen</h2>
-          <div class="home-grid" id="sites"></div>
-          <p class="home-more" id="more" hidden></p>
-        </section>
-        <section class="home-block" id="recent-block" hidden>
-          <h2>Visitadas en este examen</h2>
-          <ul class="home-recent" id="recent"></ul>
-        </section>
+        <footer class="home-keys" aria-label="Atajos de teclado">
+          <span><kbd>Ctrl</kbd><kbd>T</kbd> nueva</span>
+          <span><kbd>Ctrl</kbd><kbd>W</kbd> cerrar</span>
+          <span><kbd>Ctrl</kbd><kbd>Tab</kbd> cambiar</span>
+          <span><kbd>Ctrl</kbd><kbd>Mayús</kbd><kbd>T</kbd> reabrir</span>
+          <span><kbd>Ctrl</kbd><kbd>L</kbd> dirección</span>
+        </footer>
+      </main>
+      <div class="opening" id="opening" aria-hidden="true" role="status" aria-live="polite">
+        <span class="opening-icon" id="opening-icon"></span>
+        <p class="opening-name" id="opening-name"></p>
+        <p class="opening-host" id="opening-host"></p>
+        <span class="opening-line" aria-hidden="true"></span>
       </div>
-      <footer class="home-keys" aria-label="Atajos de teclado">
-        <span><kbd>Ctrl</kbd><kbd>T</kbd> nueva pestaña</span>
-        <span><kbd>Ctrl</kbd><kbd>W</kbd> cerrar</span>
-        <span><kbd>Ctrl</kbd><kbd>Tab</kbd> cambiar</span>
-        <span><kbd>Ctrl</kbd><kbd>Mayús</kbd><kbd>T</kbd> reabrir</span>
-        <span><kbd>Ctrl</kbd><kbd>L</kbd> dirección</span>
-      </footer>
-    </main>
+    </div>
     <script type="module" src="/src/browser.ts"></script>
   </body>
 </html>

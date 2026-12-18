@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-browser-background"
+description = "Enables the browser_background command without any pre-configured scope."
+commands.allow = ["browser_background"]
+
+[[permission]]
+identifier = "deny-browser-background"
+description = "Denies the browser_background command without any pre-configured scope."
+commands.deny = ["browser_background"]

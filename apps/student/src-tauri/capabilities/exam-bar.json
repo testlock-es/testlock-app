@@ -10,6 +10,8 @@
     "allow-browser-close-tab",
     "allow-browser-new-tab",
     "allow-browser-go",
-    "allow-browser-action"
+    "allow-browser-action",
+    "allow-browser-reveal",
+    "allow-browser-background"
   ]
 }

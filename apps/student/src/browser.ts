@@ -4,7 +4,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import "./browser.css";
 
-interface Tab { id: string; title: string; url: string; loading: boolean; blank: boolean }
+interface Tab { id: string; title: string; url: string; loading: boolean; blank: boolean; shown: boolean }
 interface Shortcut { url: string; host: string }
 interface SearchSite { name: string; url: string }
 interface Visit { title: string; url: string }
@@ -28,6 +28,7 @@ const progress = $("progress");
 const home = $("home");
 const q = $<HTMLInputElement>("q");
 const results = $("results");
+const opening = $("opening");
 
 const reduced = matchMedia("(prefers-reduced-motion: reduce)");
 const EASE = "cubic-bezier(0.23, 1, 0.32, 1)";
@@ -46,9 +47,13 @@ function applyTheme() {
   const t = localStorage.getItem("testlock-theme");
   if (t === "light" || t === "dark") document.documentElement.dataset.theme = t;
   else delete document.documentElement.dataset.theme;
+  // TestLock pinta la barra de este color mientras crece: así no asoma blanco al abrir el inicio.
+  const bg = getComputedStyle(document.documentElement).getPropertyValue("--home-bg").trim();
+  if (/^#[0-9a-f]{6}$/i.test(bg)) void invoke("browser_background", { color: bg }).catch(() => {});
 }
 applyTheme();
 window.addEventListener("storage", (e) => { if (e.key === "testlock-theme") applyTheme(); });
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", applyTheme);
 
 // ---------------------------------------------------------------------------------------------
 // Nombres e iconos de las webs
@@ -315,12 +320,12 @@ function renderResults() {
   items = buildResults(q.value);
   sel = Math.min(sel, Math.max(items.length - 1, 0));
   const has = q.value.trim().length > 0;
-  results.hidden = !has;
+  home.classList.toggle("has-query", has);
   q.setAttribute("aria-expanded", String(has));
-  $("sites-block").hidden = has;
-  $("recent-block").hidden = has || state.history.length === 0;
-  results.replaceChildren();
+  $("recent-block").hidden = state.history.length === 0;
+  // Al borrar, la lista se queda como estaba mientras se desvanece.
   if (!has) return;
+  results.replaceChildren();
   if (!items.length) {
     const li = document.createElement("li");
     li.className = "home-empty";
@@ -378,7 +383,12 @@ function renderSites() {
     host.textContent = i === 0 ? "Página del examen" : bareHost(s.host);
     a.append(siteIcon(s.host, "lg"), name, host);
     if (i === 0) a.classList.add("exam");
-    a.onclick = (e) => { e.preventDefault(); openUrl(s.url, e.ctrlKey || e.metaKey); };
+    a.onclick = (e) => {
+      e.preventDefault();
+      const newTab = e.ctrlKey || e.metaKey;
+      if (!newTab) a.classList.add("is-opening");
+      openUrl(s.url, newTab);
+    };
     a.onauxclick = (e) => { if (e.button === 1) { e.preventDefault(); openUrl(s.url, true); } };
     grid.append(a);
   });
@@ -409,10 +419,29 @@ function openUrl(url: string, newTab = false) {
   p.catch((err) => showNotice(String(err)));
 }
 
+// «Abriendo…» de la pestaña cuya primera página se está dibujando fuera de la vista.
+let openingFor = "";
+function renderOpening(active: Tab | undefined) {
+  const on = !!active && !active.blank && !active.shown;
+  opening.classList.toggle("on", on);
+  opening.setAttribute("aria-hidden", String(!on));
+  if (!on) { openingFor = ""; return; }
+  const host = hostOf(active!.url);
+  const key = `${active!.id}|${host}`;
+  if (openingFor === key) return;
+  openingFor = key;
+  opening.classList.remove("done");
+  $("opening-icon").replaceChildren(siteIcon(host, "lg"));
+  $("opening-name").textContent = `Abriendo ${siteName(host) || "la web"}`;
+  $("opening-host").textContent = bareHost(host);
+}
+
 function renderHome(active: Tab | undefined) {
   const on = !!active?.blank;
   document.body.classList.toggle("is-home", on);
-  home.hidden = !on;
+  home.classList.toggle("on", on);
+  home.setAttribute("aria-hidden", String(!on));
+  renderOpening(active);
   if (!on) { lastHomeTab = null; return; }
   $("home-title").textContent = state.title || "Examen";
   renderSites();
@@ -422,6 +451,7 @@ function renderHome(active: Tab | undefined) {
     q.value = pendingQuery ?? "";
     pendingQuery = null;
     sel = 0;
+    home.querySelectorAll(".is-opening").forEach((x) => x.classList.remove("is-opening"));
     home.classList.remove("enter");
     void home.offsetWidth;
     home.classList.add("enter");
@@ -450,7 +480,7 @@ function render() {
   renderTabs();
   renderHome(active);
   if (document.activeElement !== address) address.value = active && !active.blank ? active.url : "";
-  progress.classList.toggle("on", !!active?.loading);
+  progress.classList.toggle("on", !!active?.loading && active.shown);
   document.querySelectorAll<HTMLButtonElement>("[data-act=back],[data-act=forward],[data-act=reload]").forEach((b) => (b.disabled = !!active?.blank));
 }
 
@@ -488,6 +518,14 @@ new ResizeObserver(() => { if (performance.now() >= tracking) placeIndicator(fal
 
 void listen<State>("browser-state", (e) => { state = e.payload; render(); });
 void listen<string>("browser-notice", (e) => showNotice(e.payload));
+// La primera página ya está pintada: «Abriendo…» se completa y se desvanece, y entonces se enseña.
+void listen<string>("browser-reveal", (e) => {
+  const id = e.payload;
+  const show = () => void invoke("browser_reveal", { id }).catch(() => {});
+  if (id !== state.active || !opening.classList.contains("on") || reduced.matches) { show(); return; }
+  opening.classList.add("done");
+  setTimeout(show, 260);
+});
 void listen("browser-focus-address", () => {
   const active = state.tabs.find((t) => t.id === state.active);
   if (active?.blank) q.focus(); else { address.focus(); address.select(); }

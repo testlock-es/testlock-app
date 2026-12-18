@@ -33,6 +33,10 @@ pub struct Tab {
     /// Pestaña nueva: todavía no tiene vista web; la barra muestra la página de inicio del
     /// navegador (accesos a las webs permitidas y buscador).
     blank: bool,
+    /// La vista web ya se enseña. Mientras su primera página carga, la vista espera fuera de la
+    /// ventana (dibujándose) y la barra muestra «Abriendo…»: así nunca se ve una página en blanco
+    /// a medio pintar.
+    shown: bool,
 }
 
 #[derive(Clone, Serialize)]
@@ -188,31 +192,78 @@ fn notice(app: &AppHandle, text: &str) {
 }
 
 /// Coloca la barra y muestra solo la pestaña activa, ocupando el resto de la ventana. Si la
-/// pestaña activa es nueva (sin vista web), la barra ocupa toda la ventana con la página de inicio.
+/// pestaña activa es nueva (sin vista web) o su primera página aún carga, la barra ocupa toda la
+/// ventana (página de inicio o «Abriendo…») y la vista de esa pestaña espera fuera de la ventana,
+/// visible para el sistema, de modo que se dibuja sin que el alumno vea el blanco intermedio.
 fn layout(app: &AppHandle) {
     let Some(w) = app.get_window(WINDOW) else { return };
     let (lw, lh) = logical_size(&w);
     let s = shared(app);
     let tabs = s.tabs.lock().unwrap();
-    let home = tabs.list.iter().any(|t| t.blank && tabs.active.as_deref() == Some(t.id.as_str()));
+    let active = tabs.active.as_deref().and_then(|a| tabs.list.iter().find(|t| t.id == a));
+    let cover = active.map(|t| t.blank || !t.shown).unwrap_or(true);
+    let view_h = (lh - BAR_H).max(120.0);
     if let Some(bar) = app.get_webview(BAR) {
         let _ = bar.set_position(LogicalPosition::new(0.0, 0.0));
-        let _ = bar.set_size(LogicalSize::new(lw, if home { lh } else { BAR_H }));
-        if home {
+        let _ = bar.set_size(LogicalSize::new(lw, if cover { lh } else { BAR_H }));
+        if cover {
             let _ = bar.set_focus();
         }
     }
     for t in &tabs.list {
         let Some(v) = app.get_webview(&t.id) else { continue };
-        if !home && tabs.active.as_deref() == Some(t.id.as_str()) {
+        let is_active = tabs.active.as_deref() == Some(t.id.as_str());
+        if is_active && t.shown {
             let _ = v.set_position(LogicalPosition::new(0.0, BAR_H));
-            let _ = v.set_size(LogicalSize::new(lw, (lh - BAR_H).max(120.0)));
+            let _ = v.set_size(LogicalSize::new(lw, view_h));
             let _ = v.show();
             let _ = v.set_focus();
+        } else if !t.shown {
+            // Cargando su primera página: fuera de la ventana pero viva, con su tamaño final.
+            let _ = v.set_position(LogicalPosition::new(0.0, lh + 64.0));
+            let _ = v.set_size(LogicalSize::new(lw, view_h));
+            let _ = v.show();
         } else {
             let _ = v.hide();
         }
     }
+}
+
+/// La primera página de la pestaña `id` ya está pintada: se enseña en su sitio. Sin efecto si ya
+/// se enseñaba o si la pestaña se ha cerrado.
+fn reveal(app: &AppHandle, id: &str) {
+    let changed = {
+        let s = shared(app);
+        let mut t = s.tabs.lock().unwrap();
+        match t.list.iter_mut().find(|x| x.id == id) {
+            Some(tab) if !tab.blank && !tab.shown => {
+                tab.shown = true;
+                true
+            }
+            _ => false,
+        }
+    };
+    if changed {
+        layout(app);
+        emit_state(app);
+    }
+}
+
+/// Cuando la primera página de una pestaña termina de cargar, la barra cierra su «Abriendo…» (una
+/// transición corta) y pide enseñarla; si la barra no contesta, se enseña igualmente.
+fn ready_to_reveal(app: &AppHandle, id: &str, wait: Duration) {
+    let a = app.clone();
+    let id = id.to_string();
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(wait).await;
+        let pending = shared(&a).tabs.lock().unwrap().list.iter().any(|t| t.id == id && !t.blank && !t.shown);
+        if !pending {
+            return;
+        }
+        let _ = a.emit_to(BAR, "browser-reveal", id.clone());
+        tokio::time::sleep(Duration::from_millis(450)).await;
+        reveal(&a, &id);
+    });
 }
 
 fn allowed(cfg: &ExamConfig, url: &url::Url) -> bool {
@@ -323,6 +374,7 @@ fn new_tab(app: &AppHandle, url: Option<String>) -> Result<String, String> {
                 url: parsed.as_ref().map(|u| u.to_string()).unwrap_or_default(),
                 loading: parsed.is_some(),
                 blank: parsed.is_none(),
+                shown: false,
             },
         );
         t.active = Some(id.clone());
@@ -388,6 +440,9 @@ fn spawn_view(app: &AppHandle, id: &str, parsed: url::Url) -> Result<(), String>
                 t.url = url;
                 t.loading = loading;
             });
+            if !loading {
+                ready_to_reveal(&load_app, &label, Duration::ZERO);
+            }
         })
         .on_download(move |_webview, event| match event {
             DownloadEvent::Requested { url, destination } => {
@@ -415,11 +470,14 @@ fn spawn_view(app: &AppHandle, id: &str, parsed: url::Url) -> Result<(), String>
             _ => true,
         });
 
+    // Nace fuera de la ventana: `layout` la trae cuando su primera página ya se ha pintado (o, si
+    // la web tarda mucho, a los pocos segundos, para que el alumno vea cómo avanza).
     let (lw, lh) = logical_size(&w);
     let view = w
-        .add_child(builder, LogicalPosition::new(0.0, BAR_H), LogicalSize::new(lw, (lh - BAR_H).max(120.0)))
+        .add_child(builder, LogicalPosition::new(0.0, lh + 64.0), LogicalSize::new(lw, (lh - BAR_H).max(120.0)))
         .map_err(|e| e.to_string())?;
     hook_keys(app, &view);
+    ready_to_reveal(app, &id, Duration::from_millis(4000));
     Ok(())
 }
 
@@ -433,6 +491,7 @@ fn navigate_active(app: &AppHandle, u: url::Url) -> Result<(), String> {
         let blank = tab.blank;
         if blank {
             tab.blank = false;
+            tab.shown = false;
             tab.loading = true;
             tab.title = "Cargando…".into();
             tab.url = u.to_string();
@@ -598,6 +657,32 @@ pub async fn browser_go(app: AppHandle, input: String) -> Result<(), String> {
         return Err("Esa web no está permitida en este examen.".into());
     }
     navigate_active(&app, u)
+}
+
+/// La barra ya ha cerrado su «Abriendo…»: se enseña la pestaña.
+#[tauri::command]
+pub async fn browser_reveal(app: AppHandle, id: String) -> Result<(), String> {
+    reveal(&app, &id);
+    Ok(())
+}
+
+/// Color de fondo de la barra (el de su tema), para que al crecer hasta ocupar la ventana no se
+/// vea ni un instante de blanco antes de que se pinte la página de inicio.
+#[tauri::command]
+pub async fn browser_background(app: AppHandle, color: String) -> Result<(), String> {
+    let hex = color.trim().trim_start_matches('#');
+    if hex.len() != 6 {
+        return Err("Color no válido".into());
+    }
+    let n = u32::from_str_radix(hex, 16).map_err(|_| "Color no válido".to_string())?;
+    let c = tauri::webview::Color((n >> 16) as u8, (n >> 8) as u8, n as u8, 255);
+    if let Some(bar) = app.get_webview(BAR) {
+        let _ = bar.set_background_color(Some(c));
+    }
+    if let Some(w) = app.get_window(WINDOW) {
+        let _ = w.set_background_color(Some(c));
+    }
+    Ok(())
 }
 
 #[tauri::command]

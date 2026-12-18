@@ -22,6 +22,8 @@ fn main() {
         "browser_new_tab",
         "browser_go",
         "browser_action",
+        "browser_reveal",
+        "browser_background",
     ])))
     .expect("tauri build");
 }

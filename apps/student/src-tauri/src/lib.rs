@@ -358,6 +358,8 @@ pub fn run() {
             browser::browser_new_tab,
             browser::browser_go,
             browser::browser_action,
+            browser::browser_reveal,
+            browser::browser_background,
             latest_version,
         ])
         .run(tauri::generate_context!())

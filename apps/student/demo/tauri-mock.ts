@@ -70,7 +70,7 @@ const allowedHosts = ["poliformat.upv.es", "upv.es", "docs.python.org", "gemini.
 const br = {
   next: 1,
   closed: [] as string[],
-  tabs: [{ id: "tab-1", title: "PoliformaT", url: "https://poliformat.upv.es/portal", loading: false, blank: false }],
+  tabs: [{ id: "tab-1", title: "PoliformaT", url: "https://poliformat.upv.es/portal", loading: false, blank: false, shown: true }],
   active: "tab-1" as string | null,
 };
 function browserState() {
@@ -91,12 +91,19 @@ function titleFor(url: string) {
 function openTab(url?: string | null) {
   const id = `tab-${++br.next}`;
   const at = br.tabs.findIndex((t) => t.id === br.active) + 1 || br.tabs.length;
-  br.tabs.splice(at, 0, { id, title: url ? "Cargando…" : "Nueva pestaña", url: url ?? "", loading: !!url, blank: !url });
+  br.tabs.splice(at, 0, { id, title: url ? "Cargando…" : "Nueva pestaña", url: url ?? "", loading: !!url, blank: !url, shown: false });
   br.active = id;
-  if (url) setTimeout(() => { const t = br.tabs.find((x) => x.id === id); if (t) { t.loading = false; t.title = titleFor(url); pushBrowser(); } }, 900);
+  if (url) setTimeout(() => { const t = br.tabs.find((x) => x.id === id); if (t) { t.loading = false; t.title = titleFor(url); pushBrowser(); revealSoon(id); } }, 900);
+}
+// Como TestLock: la primera página ya está pintada → la barra cierra «Abriendo…» y pide enseñarla.
+async function revealSoon(id: string) {
+  const { emit } = await import("./event-mock");
+  emit("browser-reveal", id);
 }
 function browserCmd(cmd: string, args: Record<string, unknown>) {
   switch (cmd) {
+    case "browser_reveal": { const t = br.tabs.find((x) => x.id === args.id); if (t) t.shown = true; break; }
+    case "browser_background": return null;
     case "browser_state": return browserState();
     case "browser_new_tab": openTab(args.url as string | undefined); break;
     case "browser_select": br.active = args.id as string; break;
@@ -113,7 +120,7 @@ function browserCmd(cmd: string, args: Record<string, unknown>) {
       const t = br.tabs.find((x) => x.id === br.active);
       let u = String(args.input);
       if (!/^https?:/.test(u)) u = `https://${u}`;
-      if (t) { t.url = u; t.blank = false; t.loading = true; t.title = "Cargando…"; setTimeout(() => { t.loading = false; t.title = titleFor(u); pushBrowser(); }, 900); }
+      if (t) { const first = t.blank; t.url = u; t.blank = false; if (first) t.shown = false; t.loading = true; t.title = "Cargando…"; setTimeout(() => { t.loading = false; t.title = titleFor(u); pushBrowser(); if (first) revealSoon(t.id); }, 900); }
       break;
     }
     default: return {};
