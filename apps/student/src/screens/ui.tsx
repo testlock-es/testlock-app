@@ -75,12 +75,12 @@ export function Button(props: {
   type?: "button" | "submit";
 }) {
   const { variant = "primary", busy, disabled, type = "button", icon, iconAfter, block, large } = props;
-  const cls = ["btn", `btn-${variant}`, block ? "btn-block" : "", large ? "btn-lg" : ""].filter(Boolean).join(" ");
+  const cls = ["btn", `btn-${variant}`, block ? "btn-block" : "", large ? "btn-lg" : "", busy ? "is-busy" : ""].filter(Boolean).join(" ");
   return (
-    <button type={type} className={cls} onClick={props.onClick} disabled={disabled || busy}>
-      {busy ? <span className="btn-spinner" aria-hidden="true" /> : icon ? <Icon name={icon} /> : null}
+    <button type={type} className={cls} onClick={props.onClick} disabled={disabled || busy} aria-busy={busy || undefined}>
+      {icon ? <Icon name={icon} /> : null}
       <span>{props.children}</span>
-      {!busy && iconAfter ? <Icon name={iconAfter} /> : null}
+      {iconAfter ? <Icon name={iconAfter} /> : null}
     </button>
   );
 }

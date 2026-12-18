@@ -3952,6 +3952,7 @@ dependencies = [
  "testlock-core",
  "tokio",
  "url",
+ "webview2-com",
  "windows 0.58.0",
 ]
 

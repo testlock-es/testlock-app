@@ -5,6 +5,7 @@ import { Exam } from "./screens/Exam";
 import { Finished } from "./screens/Finished";
 import { AgentMissing } from "./screens/AgentMissing";
 import { Logo } from "./screens/ui";
+import { LoadingSkeleton } from "./screens/motion";
 import { ThemeToggle } from "./lib/theme";
 import { TitleBar } from "./lib/window";
 import { appVersion, findUpdate, type UpdateInfo } from "./lib/update";
@@ -79,7 +80,7 @@ export default function App() {
         <ThemeToggle />
       </TitleBar>
       <main className="stage" key={view}>
-        {view === "loading" && <div className="spinner" aria-label="Cargando" />}
+        {view === "loading" && <LoadingSkeleton />}
         {view === "agent-missing" && <AgentMissing message={agentError ?? ""} onRetry={refresh} />}
         {view === "join" && (
           <Join

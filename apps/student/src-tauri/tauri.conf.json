@@ -26,7 +26,7 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self'; connect-src 'self' ipc: http://ipc.localhost https://*.supabase.co wss://*.supabase.co; style-src 'self' 'unsafe-inline'; img-src 'self' data:"
+      "csp": "default-src 'self'; connect-src 'self' ipc: http://ipc.localhost https://*.supabase.co wss://*.supabase.co; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:"
     }
   },
   "bundle": {
@@ -56,8 +56,11 @@
       "nsis": {
         "installMode": "perMachine",
         "installerHooks": "../../../packaging/windows/hooks.nsh",
+        "template": "../../../packaging/windows/installer.nsi",
         "installerIcon": "../../../packaging/windows/installer.ico",
+        "uninstallerIcon": "../../../packaging/windows/installer.ico",
         "headerImage": "../../../packaging/windows/header.bmp",
+        "uninstallerHeaderImage": "../../../packaging/windows/header.bmp",
         "sidebarImage": "../../../packaging/windows/sidebar.bmp",
         "displayLanguageSelector": false,
         "languages": [

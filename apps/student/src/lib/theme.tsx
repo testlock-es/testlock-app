@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type CSSProperties } from "react";
 
 /** Tema de la interfaz: el del sistema, o claro u oscuro elegido a mano (se recuerda). */
 export type Theme = "system" | "light" | "dark";
@@ -30,6 +30,7 @@ const ICONS: Record<Theme, JSX.Element> = {
     <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M16 12.5A6.5 6.5 0 0 1 7.5 4a6.5 6.5 0 1 0 8.5 8.5z" /></svg>
   ),
 };
+const ORDER: Theme[] = ["light", "system", "dark"];
 const LABELS: Record<Theme, string> = { light: "Claro", system: "Automático (como el sistema)", dark: "Oscuro" };
 
 /** Selector compacto de tema: claro · automático · oscuro. */
@@ -41,8 +42,9 @@ export function ThemeToggle({ className = "" }: { className?: string }) {
     else localStorage.setItem(KEY, theme);
   }, [theme]);
   return (
-    <div className={`theme-toggle ${className}`} role="radiogroup" aria-label="Tema">
-      {(["light", "system", "dark"] as Theme[]).map((t) => (
+    <div className={`theme-toggle ${className}`} role="radiogroup" aria-label="Tema" style={{ "--i": ORDER.indexOf(theme) } as CSSProperties}>
+      <span className="glide" aria-hidden="true" />
+      {ORDER.map((t) => (
         <button key={t} type="button" role="radio" aria-checked={theme === t} className={theme === t ? "on" : ""} title={LABELS[t]} aria-label={LABELS[t]} onClick={() => setTheme(t)}>
           {ICONS[t]}
         </button>

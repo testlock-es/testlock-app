@@ -31,7 +31,10 @@ windows = { version = "0.58", features = [
   "Win32_Graphics_Dwm",
   "Win32_System_Threading",
   "Win32_System_Diagnostics_ToolHelp",
+  "Win32_UI_Input_KeyboardAndMouse",
 ] }
+# La misma versión que usa Tauri (wry): atajos de teclado del navegador del examen.
+webview2-com = "0.39"
 
 [profile.release]
 codegen-units = 1

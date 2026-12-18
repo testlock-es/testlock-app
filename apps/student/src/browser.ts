@@ -1,24 +1,115 @@
-// Barra del navegador del examen: pestañas, botones y dirección. Habla solo con TestLock.
+// Barra del navegador del examen: pestañas, botones, dirección y la página de inicio de las pestañas
+// nuevas (accesos a las webs permitidas y buscador). Habla solo con TestLock.
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import "./browser.css";
 
-interface Tab { id: string; title: string; url: string; loading: boolean }
-interface State { tabs: Tab[]; active: string | null; start_url: string | null }
-
-const theme = localStorage.getItem("testlock-theme");
-if (theme === "light" || theme === "dark") document.documentElement.dataset.theme = theme;
-
-const tabsEl = document.getElementById("tabs")!;
-const address = document.getElementById("address") as HTMLInputElement;
-const noticeEl = document.getElementById("notice")!;
-let state: State = { tabs: [], active: null, start_url: null };
-let noticeTimer: ReturnType<typeof setTimeout> | undefined;
-
-function hostOf(url: string): string {
-  try { return new URL(url).host; } catch { return url; }
+interface Tab { id: string; title: string; url: string; loading: boolean; blank: boolean }
+interface Shortcut { url: string; host: string }
+interface SearchSite { name: string; url: string }
+interface Visit { title: string; url: string }
+interface State {
+  tabs: Tab[];
+  active: string | null;
+  start_url: string | null;
+  title: string;
+  shortcuts: Shortcut[];
+  search: SearchSite[];
+  history: Visit[];
 }
 
+const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
+const tabsEl = $("tabs");
+const ind = $("ind");
+const addBtn = $<HTMLButtonElement>("add");
+const address = $<HTMLInputElement>("address");
+const noticeEl = $("notice");
+const progress = $("progress");
+const home = $("home");
+const q = $<HTMLInputElement>("q");
+const results = $("results");
+
+const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+const EASE = "cubic-bezier(0.23, 1, 0.32, 1)";
+const MAX_SITES = 12;
+
+let state: State = { tabs: [], active: null, start_url: null, title: "", shortcuts: [], search: [], history: [] };
+let noticeTimer: ReturnType<typeof setTimeout> | undefined;
+let pendingQuery: string | null = null;
+let lastActive: string | null = null;
+let lastHomeTab: string | null = null;
+
+// ---------------------------------------------------------------------------------------------
+// Tema (el mismo que la ventana de TestLock, también si cambia mientras está abierto)
+// ---------------------------------------------------------------------------------------------
+function applyTheme() {
+  const t = localStorage.getItem("testlock-theme");
+  if (t === "light" || t === "dark") document.documentElement.dataset.theme = t;
+  else delete document.documentElement.dataset.theme;
+}
+applyTheme();
+window.addEventListener("storage", (e) => { if (e.key === "testlock-theme") applyTheme(); });
+
+// ---------------------------------------------------------------------------------------------
+// Nombres e iconos de las webs
+// ---------------------------------------------------------------------------------------------
+const NAMES: Record<string, string> = {
+  "poliformat.upv.es": "PoliformaT", "upv.es": "UPV", "intranet.upv.es": "Intranet UPV", "riunet.upv.es": "RiuNet",
+  "wikipedia.org": "Wikipedia", "docs.python.org": "Documentación de Python", "developer.mozilla.org": "MDN Web Docs",
+  "google.com": "Google", "bing.com": "Bing", "duckduckgo.com": "DuckDuckGo", "chatgpt.com": "ChatGPT",
+  "gemini.google.com": "Gemini", "claude.ai": "Claude", "copilot.microsoft.com": "Copilot", "github.com": "GitHub",
+  "stackoverflow.com": "Stack Overflow", "geogebra.org": "GeoGebra", "desmos.com": "Desmos",
+  "wolframalpha.com": "Wolfram|Alpha", "rae.es": "RAE", "dle.rae.es": "Diccionario de la RAE",
+  "wordreference.com": "WordReference", "learn.microsoft.com": "Microsoft Learn", "cppreference.com": "cppreference",
+  "w3schools.com": "W3Schools", "youtube.com": "YouTube", "deepl.com": "DeepL", "overleaf.com": "Overleaf",
+  "office.com": "Microsoft 365", "drive.google.com": "Google Drive", "docs.google.com": "Google Docs",
+};
+
+function bareHost(host: string) { return host.replace(/^www\./, "").toLowerCase(); }
+
+function siteName(host: string): string {
+  const h = bareHost(host);
+  if (NAMES[h]) return NAMES[h];
+  const parts = h.split(".");
+  for (let i = 1; i < parts.length - 1; i++) {
+    const parent = parts.slice(i).join(".");
+    if (!NAMES[parent]) continue;
+    // es.wikipedia.org → Wikipedia; aulavirtual.upv.es → Aulavirtual · UPV
+    return i === 1 && !["es", "en", "m", "www"].includes(parts[0]) ? `${cap(parts[0])} · ${NAMES[parent]}` : NAMES[parent];
+  }
+  const main = parts.length >= 3 ? parts[parts.length - 3] : parts[0];
+  return cap(main);
+}
+function cap(s: string) { return s ? s[0].toUpperCase() + s.slice(1) : s; }
+
+function hostOf(url: string): string {
+  try { return new URL(url).host; } catch { return ""; }
+}
+
+/** Icono de la web: su favicon; si no carga, la inicial en un cuadrado de color. */
+function siteIcon(host: string, size: "sm" | "lg"): HTMLElement {
+  const box = document.createElement("span");
+  box.className = `fav fav-${size}`;
+  const name = siteName(host);
+  box.dataset.letter = name.replace(/[^\p{L}\p{N}]/gu, "").slice(0, 1).toUpperCase() || "·";
+  box.style.setProperty("--hue", String(hue(bareHost(host))));
+  if (host) {
+    const img = document.createElement("img");
+    img.alt = "";
+    img.decoding = "async";
+    img.referrerPolicy = "no-referrer";
+    img.src = `https://${host}/favicon.ico`;
+    img.onload = () => { if (img.naturalWidth > 1) box.classList.add("has-img"); };
+    img.onerror = () => img.remove();
+    box.append(img);
+  }
+  return box;
+}
+function hue(s: string) { let h = 0; for (const c of s) h = (h * 31 + c.charCodeAt(0)) % 360; return h; }
+
+// ---------------------------------------------------------------------------------------------
+// Avisos
+// ---------------------------------------------------------------------------------------------
 function showNotice(text: string) {
   noticeEl.textContent = text;
   noticeEl.classList.add("on");
@@ -26,48 +117,356 @@ function showNotice(text: string) {
   noticeTimer = setTimeout(() => noticeEl.classList.remove("on"), 5000);
 }
 
-function render() {
-  tabsEl.replaceChildren();
-  for (const t of state.tabs) {
-    const tab = document.createElement("div");
-    tab.className = "bar-tab" + (t.id === state.active ? " on" : "");
-    tab.setAttribute("role", "tab");
-    tab.setAttribute("aria-selected", String(t.id === state.active));
-    tab.title = `${t.title}\n${t.url}`;
-    tab.tabIndex = 0;
-    const icon = document.createElement("span");
-    icon.className = t.loading ? "bar-spin" : "bar-dot";
-    const label = document.createElement("span");
-    label.className = "bar-tab-title";
-    label.textContent = t.title && t.title !== "Cargando…" ? t.title : hostOf(t.url) || "Cargando…";
-    const close = document.createElement("button");
-    close.type = "button";
-    close.className = "bar-close";
-    close.setAttribute("aria-label", `Cerrar ${label.textContent}`);
-    close.textContent = "×";
-    close.onclick = (e) => { e.stopPropagation(); void invoke("browser_close_tab", { id: t.id }); };
-    tab.onclick = () => void invoke("browser_select", { id: t.id });
-    tab.onauxclick = (e) => { if (e.button === 1) void invoke("browser_close_tab", { id: t.id }); };
-    tab.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") void invoke("browser_select", { id: t.id }); };
-    tab.append(icon, label, close);
-    tabsEl.append(tab);
-  }
-  const add = document.createElement("button");
-  add.type = "button";
-  add.className = "bar-add";
-  add.setAttribute("aria-label", "Nueva pestaña");
-  add.title = "Nueva pestaña";
-  add.textContent = "+";
-  add.onclick = () => void invoke("browser_new_tab", { url: null });
-  tabsEl.append(add);
+// ---------------------------------------------------------------------------------------------
+// Pestañas: cada una conserva su elemento para poder animar su entrada y su salida, y el fondo de
+// la activa se desliza de una a otra (el borde de delante va primero y el de detrás lo alcanza).
+// ---------------------------------------------------------------------------------------------
+const tabEls = new Map<string, HTMLElement>();
+let tracking = 0;
 
-  const active = state.tabs.find((t) => t.id === state.active);
-  if (active && document.activeElement !== address) address.value = active.url;
+function tabLabel(t: Tab) {
+  if (t.blank) return "Nueva pestaña";
+  if (t.title && t.title !== "Cargando…") return t.title;
+  return bareHost(hostOf(t.url)) || "Cargando…";
 }
 
-document.getElementById("nav")!.addEventListener("submit", (e) => {
+function makeTab(t: Tab): HTMLElement {
+  const el = document.createElement("div");
+  el.className = "bar-tab";
+  el.setAttribute("role", "tab");
+  el.tabIndex = 0;
+  el.dataset.id = t.id;
+  const icon = document.createElement("span");
+  icon.className = "bar-tab-icon";
+  const label = document.createElement("span");
+  label.className = "bar-tab-title";
+  const close = document.createElement("button");
+  close.type = "button";
+  close.className = "bar-close";
+  close.innerHTML = '<svg viewBox="0 0 24 24"><path d="M7 7l10 10M17 7L7 17"/></svg>';
+  close.title = "Cerrar pestaña (Ctrl+W)";
+  close.onclick = (e) => { e.stopPropagation(); void invoke("browser_close_tab", { id: t.id }); };
+  el.onpointerdown = (e) => { if (e.button === 0 && !(e.target as HTMLElement).closest(".bar-close")) void invoke("browser_select", { id: t.id }); };
+  el.onauxclick = (e) => { if (e.button === 1) { e.preventDefault(); void invoke("browser_close_tab", { id: t.id }); } };
+  el.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") void invoke("browser_select", { id: t.id }); };
+  el.append(icon, label, close);
+  return el;
+}
+
+function updateTab(el: HTMLElement, t: Tab, on: boolean) {
+  el.classList.toggle("on", on);
+  el.setAttribute("aria-selected", String(on));
+  const name = tabLabel(t);
+  el.title = t.blank ? name : `${name}\n${t.url}`;
+  (el.querySelector(".bar-tab-title") as HTMLElement).textContent = name;
+  (el.querySelector(".bar-close") as HTMLElement).setAttribute("aria-label", `Cerrar ${name}`);
+  const icon = el.querySelector(".bar-tab-icon") as HTMLElement;
+  const host = t.blank ? "" : hostOf(t.url);
+  if (icon.dataset.host !== host || !icon.firstChild) {
+    icon.dataset.host = host;
+    icon.replaceChildren(t.blank ? newTabGlyph() : siteIcon(host, "sm"));
+  }
+  icon.classList.toggle("loading", t.loading);
+}
+
+function newTabGlyph() {
+  const s = document.createElement("span");
+  s.className = "fav fav-sm fav-new";
+  s.innerHTML = '<svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4-4"/></svg>';
+  return s;
+}
+
+function animateIn(el: HTMLElement) {
+  if (reduced.matches) return;
+  const w = el.getBoundingClientRect().width;
+  el.animate(
+    [
+      { maxWidth: "0px", minWidth: "0px", opacity: 0, transform: "translateY(6px)" },
+      { maxWidth: `${w}px`, minWidth: `${Math.min(w, 96)}px`, opacity: 1, transform: "none" },
+    ],
+    { duration: 220, easing: EASE },
+  );
+  track(240);
+}
+
+function animateOut(el: HTMLElement) {
+  el.classList.add("leaving");
+  el.removeAttribute("role");
+  const w = el.getBoundingClientRect().width;
+  if (reduced.matches) { el.remove(); return; }
+  const a = el.animate(
+    [
+      { maxWidth: `${w}px`, minWidth: `${w}px`, opacity: 1 },
+      { maxWidth: "0px", minWidth: "0px", opacity: 0, paddingLeft: "0px", paddingRight: "0px" },
+    ],
+    { duration: 180, easing: EASE, fill: "forwards" },
+  );
+  a.onfinish = () => el.remove();
+  track(200);
+}
+
+/** Mientras las pestañas cambian de ancho, el fondo de la activa las sigue sin retraso. */
+function track(ms: number) {
+  const until = performance.now() + ms;
+  tracking = Math.max(tracking, until);
+  ind.classList.add("track");
+  const step = () => {
+    placeIndicator(false);
+    if (performance.now() < tracking) requestAnimationFrame(step);
+    else ind.classList.remove("track");
+  };
+  requestAnimationFrame(step);
+}
+
+let indLeft = -1;
+function placeIndicator(glide: boolean) {
+  const el = state.active ? tabEls.get(state.active) : undefined;
+  if (!el) { ind.style.opacity = "0"; return; }
+  const left = el.offsetLeft;
+  const right = tabsEl.scrollWidth - (el.offsetLeft + el.offsetWidth);
+  if (glide && !reduced.matches && indLeft >= 0) {
+    // Hacia la derecha se adelanta el borde derecho; hacia la izquierda, el izquierdo.
+    const toRight = left > indLeft;
+    ind.style.transitionDuration = toRight ? "300ms, 170ms" : "170ms, 300ms";
+  }
+  ind.style.left = `${left}px`;
+  ind.style.right = `${right}px`;
+  ind.style.opacity = "1";
+  indLeft = left;
+}
+
+function renderTabs() {
+  const seen = new Set<string>();
+  for (const t of state.tabs) {
+    seen.add(t.id);
+    let el = tabEls.get(t.id);
+    const isNew = !el;
+    if (!el) { el = makeTab(t); tabEls.set(t.id, el); }
+    updateTab(el, t, t.id === state.active);
+    tabsEl.insertBefore(el, addBtn);
+    if (isNew && lastActive !== null) animateIn(el);
+  }
+  for (const [id, el] of tabEls) {
+    if (!seen.has(id)) { tabEls.delete(id); animateOut(el); }
+  }
+  const changed = lastActive !== state.active;
+  if (performance.now() >= tracking) placeIndicator(changed);
+  if (changed) tabEls.get(state.active ?? "")?.scrollIntoView({ inline: "nearest", block: "nearest" });
+  lastActive = state.active;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Página de inicio de las pestañas nuevas
+// ---------------------------------------------------------------------------------------------
+interface Result { kind: "go" | "site" | "visit" | "search"; title: string; sub: string; url: string; host: string }
+let items: Result[] = [];
+let sel = 0;
+
+function norm(s: string) { return s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase(); }
+
+function looksLikeUrl(s: string) {
+  const v = s.trim();
+  return !!v && !/\s/.test(v) && (/^[a-z]+:\/\//i.test(v) || /^[^.]+(\.[^.]+)+(\/.*)?$/.test(v));
+}
+
+function toUrl(s: string) { return /^[a-z]+:\/\//i.test(s.trim()) ? s.trim() : `https://${s.trim()}`; }
+
+function score(hay: string, needle: string) {
+  const h = norm(hay);
+  if (h.startsWith(needle)) return 3;
+  if (h.split(/[\s./·|-]+/).some((w) => w.startsWith(needle))) return 2;
+  return h.includes(needle) ? 1 : 0;
+}
+
+function buildResults(raw: string): Result[] {
+  const query = raw.trim();
+  const n = norm(query);
+  if (!n) return [];
+  const out: Result[] = [];
+  if (looksLikeUrl(query)) {
+    const host = hostOf(toUrl(query));
+    out.push({ kind: "go", title: `Ir a ${query}`, sub: "Dirección web", url: toUrl(query), host });
+  }
+  const sites = state.shortcuts
+    .map((s) => ({ s, k: Math.max(score(siteName(s.host), n), score(s.host, n)) }))
+    .filter((x) => x.k > 0)
+    .sort((a, b) => b.k - a.k)
+    .slice(0, 6)
+    .map(({ s }) => ({ kind: "site" as const, title: siteName(s.host), sub: bareHost(s.host), url: s.url, host: s.host }));
+  out.push(...sites);
+  const visits = state.history
+    .map((v) => ({ v, k: Math.max(score(v.title, n), score(v.url, n)) }))
+    .filter((x) => x.k > 0)
+    .sort((a, b) => b.k - a.k)
+    .slice(0, 6)
+    .map(({ v }) => ({ kind: "visit" as const, title: v.title || bareHost(hostOf(v.url)), sub: v.url.replace(/^https?:\/\//, ""), url: v.url, host: hostOf(v.url) }));
+  out.push(...visits);
+  if (!looksLikeUrl(query)) {
+    for (const s of state.search.slice(0, 4)) {
+      out.push({ kind: "search", title: `Buscar «${query}» en ${s.name}`, sub: bareHost(hostOf(s.url)), url: s.url.replace("{q}", encodeURIComponent(query)), host: hostOf(s.url) });
+    }
+  }
+  return out;
+}
+
+const KIND_LABEL: Record<Result["kind"], string> = { go: "Abrir", site: "Web permitida", visit: "Visitada", search: "Buscar" };
+
+function renderResults() {
+  items = buildResults(q.value);
+  sel = Math.min(sel, Math.max(items.length - 1, 0));
+  const has = q.value.trim().length > 0;
+  results.hidden = !has;
+  q.setAttribute("aria-expanded", String(has));
+  $("sites-block").hidden = has;
+  $("recent-block").hidden = has || state.history.length === 0;
+  results.replaceChildren();
+  if (!has) return;
+  if (!items.length) {
+    const li = document.createElement("li");
+    li.className = "home-empty";
+    li.textContent = "Ninguna web permitida coincide. Prueba con otro nombre o pide al profesor la dirección.";
+    results.append(li);
+    return;
+  }
+  items.forEach((it, i) => {
+    const li = document.createElement("li");
+    li.className = "home-result" + (i === sel ? " on" : "");
+    li.id = `r-${i}`;
+    li.setAttribute("role", "option");
+    li.setAttribute("aria-selected", String(i === sel));
+    li.style.setProperty("--i", String(i));
+    const text = document.createElement("span");
+    text.className = "home-result-text";
+    const t = document.createElement("b");
+    t.textContent = it.title;
+    const s = document.createElement("small");
+    s.textContent = it.sub;
+    text.append(t, s);
+    const tag = document.createElement("span");
+    tag.className = "home-result-tag";
+    tag.textContent = KIND_LABEL[it.kind];
+    li.append(siteIcon(it.host, "sm"), text, tag);
+    li.onpointermove = () => { if (sel !== i) { sel = i; markSel(); } };
+    li.onmousedown = (e) => e.preventDefault();
+    li.onclick = (e) => openUrl(it.url, e.ctrlKey || e.metaKey);
+    li.onauxclick = (e) => { if (e.button === 1) openUrl(it.url, true); };
+    results.append(li);
+  });
+  q.setAttribute("aria-activedescendant", `r-${sel}`);
+}
+
+function markSel() {
+  results.querySelectorAll<HTMLElement>(".home-result").forEach((li, i) => {
+    li.classList.toggle("on", i === sel);
+    li.setAttribute("aria-selected", String(i === sel));
+    if (i === sel) li.scrollIntoView({ block: "nearest" });
+  });
+  q.setAttribute("aria-activedescendant", `r-${sel}`);
+}
+
+function renderSites() {
+  const grid = $("sites");
+  grid.replaceChildren();
+  state.shortcuts.slice(0, MAX_SITES).forEach((s, i) => {
+    const a = document.createElement("a");
+    a.className = "home-site";
+    a.href = s.url;
+    a.style.setProperty("--i", String(i));
+    const name = document.createElement("b");
+    name.textContent = siteName(s.host);
+    const host = document.createElement("small");
+    host.textContent = i === 0 ? "Página del examen" : bareHost(s.host);
+    a.append(siteIcon(s.host, "lg"), name, host);
+    if (i === 0) a.classList.add("exam");
+    a.onclick = (e) => { e.preventDefault(); openUrl(s.url, e.ctrlKey || e.metaKey); };
+    a.onauxclick = (e) => { if (e.button === 1) { e.preventDefault(); openUrl(s.url, true); } };
+    grid.append(a);
+  });
+  const extra = state.shortcuts.length - MAX_SITES;
+  const more = $("more");
+  more.hidden = extra <= 0;
+  more.textContent = extra > 0 ? `Y ${extra} más: escribe su nombre en el buscador para encontrarlas.` : "";
+
+  const recent = $("recent");
+  recent.replaceChildren();
+  for (const v of state.history.slice(0, 5)) {
+    const li = document.createElement("li");
+    const a = document.createElement("a");
+    a.href = v.url;
+    const t = document.createElement("b");
+    t.textContent = v.title || bareHost(hostOf(v.url));
+    const u = document.createElement("small");
+    u.textContent = v.url.replace(/^https?:\/\//, "");
+    a.append(siteIcon(hostOf(v.url), "sm"), t, u);
+    a.onclick = (e) => { e.preventDefault(); openUrl(v.url, e.ctrlKey || e.metaKey); };
+    li.append(a);
+    recent.append(li);
+  }
+}
+
+function openUrl(url: string, newTab = false) {
+  const p = newTab ? invoke("browser_new_tab", { url }) : invoke("browser_go", { input: url });
+  p.catch((err) => showNotice(String(err)));
+}
+
+function renderHome(active: Tab | undefined) {
+  const on = !!active?.blank;
+  document.body.classList.toggle("is-home", on);
+  home.hidden = !on;
+  if (!on) { lastHomeTab = null; return; }
+  $("home-title").textContent = state.title || "Examen";
+  renderSites();
+  if (lastHomeTab !== active!.id) {
+    // Pestaña nueva recién mostrada: buscador vacío (o lo que se escribió en la dirección) y foco.
+    lastHomeTab = active!.id;
+    q.value = pendingQuery ?? "";
+    pendingQuery = null;
+    sel = 0;
+    home.classList.remove("enter");
+    void home.offsetWidth;
+    home.classList.add("enter");
+    requestAnimationFrame(() => q.focus());
+  }
+  renderResults();
+}
+
+q.addEventListener("input", () => { sel = 0; renderResults(); });
+q.addEventListener("keydown", (e) => {
+  if (e.key === "ArrowDown" && items.length) { e.preventDefault(); sel = (sel + 1) % items.length; markSel(); }
+  else if (e.key === "ArrowUp" && items.length) { e.preventDefault(); sel = (sel - 1 + items.length) % items.length; markSel(); }
+  else if (e.key === "Enter") {
+    e.preventDefault();
+    const it = items[sel];
+    if (it) openUrl(it.url, e.ctrlKey);
+    else if (q.value.trim()) showNotice("Ninguna web permitida coincide con lo que buscas.");
+  } else if (e.key === "Escape") { q.value = ""; renderResults(); }
+});
+
+// ---------------------------------------------------------------------------------------------
+// Barra de dirección y botones
+// ---------------------------------------------------------------------------------------------
+function render() {
+  const active = state.tabs.find((t) => t.id === state.active);
+  renderTabs();
+  renderHome(active);
+  if (document.activeElement !== address) address.value = active && !active.blank ? active.url : "";
+  progress.classList.toggle("on", !!active?.loading);
+  document.querySelectorAll<HTMLButtonElement>("[data-act=back],[data-act=forward],[data-act=reload]").forEach((b) => (b.disabled = !!active?.blank));
+}
+
+$("nav").addEventListener("submit", (e) => {
   e.preventDefault();
-  invoke("browser_go", { input: address.value })
+  const text = address.value.trim();
+  if (!text) return;
+  const active = state.tabs.find((t) => t.id === state.active);
+  if (!looksLikeUrl(text)) {
+    // No es una dirección: se busca entre las webs permitidas en la página de inicio.
+    address.blur();
+    if (active?.blank) { q.value = text; sel = 0; renderResults(); q.focus(); }
+    else { pendingQuery = text; void invoke("browser_new_tab", { url: null }); }
+    return;
+  }
+  invoke("browser_go", { input: text })
     .then(() => address.blur())
     .catch((err) => showNotice(String(err)));
 });
@@ -75,19 +474,22 @@ address.addEventListener("focus", () => address.select());
 address.addEventListener("keydown", (e) => {
   if (e.key === "Escape") {
     const active = state.tabs.find((t) => t.id === state.active);
-    address.value = active?.url ?? "";
+    address.value = active && !active.blank ? active.url : "";
     address.blur();
   }
 });
 document.querySelectorAll<HTMLButtonElement>("[data-act]").forEach((b) => {
   b.onclick = () => void invoke("browser_action", { action: b.dataset.act }).catch((err) => showNotice(String(err)));
 });
-window.addEventListener("keydown", (e) => {
-  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "t") { e.preventDefault(); void invoke("browser_new_tab", { url: null }); }
-  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "w" && state.active) { e.preventDefault(); void invoke("browser_close_tab", { id: state.active }); }
-  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "l") { e.preventDefault(); address.focus(); }
-});
+addBtn.onclick = () => void invoke("browser_new_tab", { url: null });
+// Doble clic en el hueco de las pestañas: pestaña nueva, como en Chrome o Edge.
+tabsEl.addEventListener("dblclick", (e) => { if (e.target === tabsEl) void invoke("browser_new_tab", { url: null }); });
+new ResizeObserver(() => { if (performance.now() >= tracking) placeIndicator(false); }).observe(tabsEl);
 
 void listen<State>("browser-state", (e) => { state = e.payload; render(); });
 void listen<string>("browser-notice", (e) => showNotice(e.payload));
+void listen("browser-focus-address", () => {
+  const active = state.tabs.find((t) => t.id === state.active);
+  if (active?.blank) q.focus(); else { address.focus(); address.select(); }
+});
 void invoke<State>("browser_state").then((s) => { state = s; render(); });

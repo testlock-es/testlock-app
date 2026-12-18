@@ -65,8 +65,87 @@ const files = [
   { name: "Ejercicios resueltos.pdf", path: "c", size: 1_120_000, sha256: null },
 ];
 
-export async function invoke<T>(cmd: string): Promise<T> {
+// Navegador del examen (/browser.html): pestañas simuladas, sin vistas web reales.
+const allowedHosts = ["poliformat.upv.es", "upv.es", "docs.python.org", "gemini.google.com", "developer.mozilla.org", "es.wikipedia.org", "cplusplus.com", "numpy.org", "pandas.pydata.org", "matplotlib.org", "stackoverflow.com", "w3schools.com", "geeksforgeeks.org", "learn.microsoft.com"];
+const br = {
+  next: 1,
+  closed: [] as string[],
+  tabs: [{ id: "tab-1", title: "PoliformaT", url: "https://poliformat.upv.es/portal", loading: false, blank: false }],
+  active: "tab-1" as string | null,
+};
+function browserState() {
+  return {
+    tabs: br.tabs, active: br.active, start_url: "https://poliformat.upv.es/portal", title: "Parcial 1 · Programación",
+    shortcuts: allowedHosts.map((h) => ({ url: h === "poliformat.upv.es" ? "https://poliformat.upv.es/portal" : `https://${h}/`, host: h })),
+    search: [{ name: "Wikipedia", url: "https://es.wikipedia.org/w/index.php?search={q}" }, { name: "Documentación de Python", url: "https://docs.python.org/3/search.html?q={q}" }],
+    history: [{ title: "Built-in Functions — Python 3.13", url: "https://docs.python.org/3/library/functions.html" }],
+  };
+}
+async function pushBrowser() {
+  const { emit } = await import("./event-mock");
+  emit("browser-state", browserState());
+}
+function titleFor(url: string) {
+  try { return new URL(url).host.replace(/^www\./, ""); } catch { return url; }
+}
+function openTab(url?: string | null) {
+  const id = `tab-${++br.next}`;
+  const at = br.tabs.findIndex((t) => t.id === br.active) + 1 || br.tabs.length;
+  br.tabs.splice(at, 0, { id, title: url ? "Cargando…" : "Nueva pestaña", url: url ?? "", loading: !!url, blank: !url });
+  br.active = id;
+  if (url) setTimeout(() => { const t = br.tabs.find((x) => x.id === id); if (t) { t.loading = false; t.title = titleFor(url); pushBrowser(); } }, 900);
+}
+function browserCmd(cmd: string, args: Record<string, unknown>) {
+  switch (cmd) {
+    case "browser_state": return browserState();
+    case "browser_new_tab": openTab(args.url as string | undefined); break;
+    case "browser_select": br.active = args.id as string; break;
+    case "browser_close_tab": {
+      const i = br.tabs.findIndex((t) => t.id === args.id);
+      if (i < 0) break;
+      const [gone] = br.tabs.splice(i, 1);
+      if (gone.url) br.closed.push(gone.url);
+      if (br.active === gone.id) br.active = br.tabs[Math.min(i, br.tabs.length - 1)]?.id ?? null;
+      if (!br.tabs.length) openTab(null);
+      break;
+    }
+    case "browser_go": {
+      const t = br.tabs.find((x) => x.id === br.active);
+      let u = String(args.input);
+      if (!/^https?:/.test(u)) u = `https://${u}`;
+      if (t) { t.url = u; t.blank = false; t.loading = true; t.title = "Cargando…"; setTimeout(() => { t.loading = false; t.title = titleFor(u); pushBrowser(); }, 900); }
+      break;
+    }
+    default: return {};
+  }
+  pushBrowser();
+  return null;
+}
+// Atajos de teclado como los atiende TestLock (en la app real llegan desde WebView2).
+if (location.pathname.endsWith("browser.html")) {
+  window.addEventListener("keydown", async (e) => {
+    if (!e.ctrlKey) return;
+    const k = e.key.toLowerCase();
+    const ids = br.tabs.map((t) => t.id);
+    const pos = Math.max(0, ids.indexOf(br.active ?? ""));
+    if (k === "t" && e.shiftKey) { const u = br.closed.pop(); if (u) openTab(u); }
+    else if (k === "t") openTab(null);
+    else if (k === "w") { e.preventDefault(); browserCmd("browser_close_tab", { id: br.active }); return; }
+    else if (k === "tab") br.active = ids[(pos + (e.shiftKey ? ids.length - 1 : 1)) % ids.length];
+    else if (/^[1-8]$/.test(k)) br.active = ids[+k - 1] ?? br.active;
+    else if (k === "9") br.active = ids[ids.length - 1];
+    else if (k === "l") { e.preventDefault(); (await import("./event-mock")).emit("browser-focus-address"); return; }
+    else return;
+    e.preventDefault();
+    pushBrowser();
+  });
+}
+
+export async function invoke<T>(cmd: string, args: Record<string, unknown> = {}): Promise<T> {
   await new Promise((r) => setTimeout(r, 30));
+  if (cmd.startsWith("browser_")) return browserCmd(cmd, args) as T;
+  // ?slow=1: el servicio tarda en contestar (para ver los esqueletos de carga).
+  if (cmd === "agent_status" && q.has("slow") && performance.now() < 9000) await new Promise((r) => setTimeout(r, 9000 - performance.now()));
   switch (cmd) {
     case "agent_status": return status() as T;
     case "agent_inventory": return files as T;

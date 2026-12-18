@@ -1,9 +1,10 @@
-import { useState, type CSSProperties, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import { agent, type AgentStatus, errorText } from "../lib/agent";
 import { supabase, functionError, SUPABASE_URL, SUPABASE_ANON_KEY } from "../lib/supabase";
 import { Button, ErrorNote, Icon } from "./ui";
 import type { UpdateInfo } from "../lib/update";
 import { GuideDialog } from "./Guide";
+import { ProgressButton } from "./motion";
 
 interface JoinResponse {
   session_id: string;
@@ -176,16 +177,11 @@ function UpdateNote({ update }: { update: UpdateInfo }) {
                 : "Tarda menos de un minuto. Hazlo antes del examen."
               : "Descárgala en testlock.es/descargar antes del examen.")}
         </span>
-        {installing && (
-          <span className="update-bar" aria-hidden="true">
-            <i style={{ "--k": progress ?? 0.08 } as CSSProperties} className={progress === null ? "busy" : ""} />
-          </span>
-        )}
       </div>
       {update.install && (
-        <Button variant="secondary" onClick={install} busy={installing}>
-          {installing ? "Actualizando" : "Actualizar"}
-        </Button>
+        <ProgressButton progress={progress} onClick={install} working="Preparando">
+          Actualizar
+        </ProgressButton>
       )}
     </div>
   );

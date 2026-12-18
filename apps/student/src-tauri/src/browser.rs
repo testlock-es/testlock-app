@@ -30,6 +30,15 @@ pub struct Tab {
     title: String,
     url: String,
     loading: bool,
+    /// Pestaña nueva: todavía no tiene vista web; la barra muestra la página de inicio del
+    /// navegador (accesos a las webs permitidas y buscador).
+    blank: bool,
+}
+
+#[derive(Clone, Serialize)]
+pub struct Visit {
+    title: String,
+    url: String,
 }
 
 #[derive(Default)]
@@ -40,6 +49,23 @@ pub struct Tabs {
     folder: Option<PathBuf>,
     /// Versión de la configuración con la que se revisaron las pestañas por última vez.
     checked_version: u32,
+    /// Direcciones de las pestañas cerradas (para Ctrl+Mayús+T), la última al final.
+    closed: Vec<String>,
+    /// Páginas visitadas en este examen, la más reciente primero (para el buscador).
+    visited: Vec<Visit>,
+}
+
+#[derive(Clone, Serialize)]
+struct Shortcut {
+    url: String,
+    host: String,
+}
+
+#[derive(Clone, Serialize)]
+struct SearchSite {
+    name: String,
+    /// Dirección de búsqueda con `{q}` donde va lo buscado.
+    url: String,
 }
 
 #[derive(Clone, Serialize)]
@@ -47,6 +73,65 @@ struct State {
     tabs: Vec<Tab>,
     active: Option<String>,
     start_url: Option<String>,
+    title: String,
+    shortcuts: Vec<Shortcut>,
+    search: Vec<SearchSite>,
+    history: Vec<Visit>,
+}
+
+/// Buscadores de webs conocidas: solo se ofrecen si el examen permite su dirección.
+const SEARCH_SITES: &[(&str, &str)] = &[
+    ("Google", "https://www.google.com/search?q={q}"),
+    ("Bing", "https://www.bing.com/search?q={q}"),
+    ("DuckDuckGo", "https://duckduckgo.com/?q={q}"),
+    ("Wikipedia", "https://es.wikipedia.org/w/index.php?search={q}"),
+    ("Documentación de Python", "https://docs.python.org/3/search.html?q={q}"),
+    ("MDN Web Docs", "https://developer.mozilla.org/es/search?q={q}"),
+    ("cppreference", "https://en.cppreference.com/mwiki/index.php?search={q}"),
+    ("Microsoft Learn", "https://learn.microsoft.com/es-es/search/?terms={q}"),
+    ("Stack Overflow", "https://stackoverflow.com/search?q={q}"),
+    ("GitHub", "https://github.com/search?q={q}"),
+    ("Diccionario de la RAE", "https://dle.rae.es/{q}"),
+    ("WordReference", "https://www.wordreference.com/es/translation.asp?tranword={q}"),
+    ("RiuNet", "https://riunet.upv.es/discover?query={q}"),
+    ("Wolfram|Alpha", "https://www.wolframalpha.com/input?i={q}"),
+    ("YouTube", "https://www.youtube.com/results?search_query={q}"),
+];
+
+/// Accesos directos de la página de inicio: la del examen y una por cada dominio permitido.
+fn shortcuts(cfg: &ExamConfig) -> Vec<Shortcut> {
+    let mut out: Vec<Shortcut> = Vec::new();
+    let mut push = |url: String| {
+        let Ok(u) = url.parse::<url::Url>() else { return };
+        let host = u.host_str().unwrap_or("").trim_start_matches("www.").to_string();
+        if !host.is_empty() && allowed(cfg, &u) && !out.iter().any(|s| s.host == host) {
+            out.push(Shortcut { url: u.to_string(), host });
+        }
+    };
+    push(cfg.browser.start_url.clone());
+    let n = &cfg.network;
+    let mut domains: Vec<&String> = n.allowed_domains.iter().chain(n.allowed_ai_domains.iter()).collect();
+    if n.allow_ai {
+        domains.extend(n.ai_domains.iter());
+    }
+    for d in domains {
+        let base = d.trim().trim_start_matches("*.").trim_start_matches('.').to_ascii_lowercase();
+        if !base.contains('.') {
+            continue;
+        }
+        // «upv.es» o «*.upv.es» → www.upv.es; un subdominio concreto se abre tal cual.
+        let host = if d.trim().starts_with("*.") || base.matches('.').count() == 1 { format!("www.{base}") } else { base };
+        push(format!("https://{host}/"));
+    }
+    out
+}
+
+fn search_sites(cfg: &ExamConfig) -> Vec<SearchSite> {
+    SEARCH_SITES
+        .iter()
+        .filter(|(_, tpl)| tpl.replace("{q}", "x").parse::<url::Url>().map(|u| allowed(cfg, &u)).unwrap_or(false))
+        .map(|(name, tpl)| SearchSite { name: name.to_string(), url: tpl.to_string() })
+        .collect()
 }
 
 fn shared(app: &AppHandle) -> Arc<Shared> {
@@ -64,9 +149,34 @@ fn logical_size(w: &Window) -> (f64, f64) {
 
 fn state(app: &AppHandle) -> State {
     let s = shared(app);
+    let cfg = s.config.lock().unwrap().clone();
     let t = s.tabs.lock().unwrap();
-    let start = s.config.lock().unwrap().as_ref().map(|c| c.browser.start_url.clone());
-    State { tabs: t.list.clone(), active: t.active.clone(), start_url: start }
+    State {
+        tabs: t.list.clone(),
+        active: t.active.clone(),
+        start_url: cfg.as_ref().map(|c| c.browser.start_url.clone()),
+        title: cfg.as_ref().map(|c| c.title.clone()).unwrap_or_default(),
+        shortcuts: cfg.as_ref().map(shortcuts).unwrap_or_default(),
+        search: cfg.as_ref().map(search_sites).unwrap_or_default(),
+        history: t.visited.clone(),
+    }
+}
+
+/// Guarda una página visitada para el buscador de la página de inicio.
+fn remember_visit(app: &AppHandle, url: &str, title: &str) {
+    if !url.starts_with("http") {
+        return;
+    }
+    let s = shared(app);
+    let mut t = s.tabs.lock().unwrap();
+    let title = if title.trim().is_empty() || title == "Cargando…" {
+        t.visited.iter().find(|v| v.url == url).map(|v| v.title.clone()).unwrap_or_default()
+    } else {
+        title.to_string()
+    };
+    t.visited.retain(|v| v.url != url);
+    t.visited.insert(0, Visit { title, url: url.to_string() });
+    t.visited.truncate(80);
 }
 
 fn emit_state(app: &AppHandle) {
@@ -77,19 +187,24 @@ fn notice(app: &AppHandle, text: &str) {
     let _ = app.emit_to(BAR, "browser-notice", text.to_string());
 }
 
-/// Coloca la barra y muestra solo la pestaña activa, ocupando el resto de la ventana.
+/// Coloca la barra y muestra solo la pestaña activa, ocupando el resto de la ventana. Si la
+/// pestaña activa es nueva (sin vista web), la barra ocupa toda la ventana con la página de inicio.
 fn layout(app: &AppHandle) {
     let Some(w) = app.get_window(WINDOW) else { return };
     let (lw, lh) = logical_size(&w);
-    if let Some(bar) = app.get_webview(BAR) {
-        let _ = bar.set_position(LogicalPosition::new(0.0, 0.0));
-        let _ = bar.set_size(LogicalSize::new(lw, BAR_H));
-    }
     let s = shared(app);
     let tabs = s.tabs.lock().unwrap();
+    let home = tabs.list.iter().any(|t| t.blank && tabs.active.as_deref() == Some(t.id.as_str()));
+    if let Some(bar) = app.get_webview(BAR) {
+        let _ = bar.set_position(LogicalPosition::new(0.0, 0.0));
+        let _ = bar.set_size(LogicalSize::new(lw, if home { lh } else { BAR_H }));
+        if home {
+            let _ = bar.set_focus();
+        }
+    }
     for t in &tabs.list {
         let Some(v) = app.get_webview(&t.id) else { continue };
-        if tabs.active.as_deref() == Some(t.id.as_str()) {
+        if !home && tabs.active.as_deref() == Some(t.id.as_str()) {
             let _ = v.set_position(LogicalPosition::new(0.0, BAR_H));
             let _ = v.set_size(LogicalSize::new(lw, (lh - BAR_H).max(120.0)));
             let _ = v.show();
@@ -143,9 +258,11 @@ pub async fn open(app: &AppHandle, folder: Option<PathBuf>) -> Result<(), String
         .build()
         .map_err(|e| e.to_string())?;
     let (lw, _) = logical_size(&w);
-    w.add_child(WebviewBuilder::new(BAR, WebviewUrl::App("browser.html".into())), LogicalPosition::new(0.0, 0.0), LogicalSize::new(lw, BAR_H))
+    let bar = w
+        .add_child(WebviewBuilder::new(BAR, WebviewUrl::App("browser.html".into())), LogicalPosition::new(0.0, 0.0), LogicalSize::new(lw, BAR_H))
         .map_err(|e| e.to_string())?;
-    new_tab(app, cfg.browser.start_url.clone())?;
+    hook_keys(app, &bar);
+    new_tab(app, Some(cfg.browser.start_url.clone()))?;
 
     let ev_app = app.clone();
     w.on_window_event(move |ev| match ev {
@@ -182,18 +299,49 @@ fn on_focus(app: AppHandle, focused: bool) {
     });
 }
 
-/// Abre una pestaña nueva (sin comprobar la dirección: quien llama ya lo ha hecho).
+/// Abre una pestaña nueva (sin comprobar la dirección: quien llama ya lo ha hecho). Sin dirección,
+/// la pestaña muestra la página de inicio del navegador.
 /// No se puede llamar desde el hilo principal: `add_child` espera a que este lo procese.
-fn new_tab(app: &AppHandle, url: String) -> Result<String, String> {
-    let cfg = config(app)?;
-    let parsed: url::Url = url.parse().map_err(|_| "Dirección no válida".to_string())?;
-    let w = app.get_window(WINDOW).ok_or("La ventana del examen no está abierta.")?;
-    let (id, folder) = {
+fn new_tab(app: &AppHandle, url: Option<String>) -> Result<String, String> {
+    let parsed = match url {
+        Some(u) => Some(u.parse::<url::Url>().map_err(|_| "Dirección no válida".to_string())?),
+        None => None,
+    };
+    app.get_window(WINDOW).ok_or("La ventana del examen no está abierta.")?;
+    let id = {
         let s = shared(app);
         let mut t = s.tabs.lock().unwrap();
         t.next += 1;
-        (format!("tab-{}", t.next), t.folder.clone())
+        let id = format!("tab-{}", t.next);
+        // Junto a la pestaña activa, como en cualquier navegador.
+        let at = t.active.as_ref().and_then(|a| t.list.iter().position(|x| &x.id == a)).map(|i| i + 1).unwrap_or(t.list.len());
+        t.list.insert(
+            at,
+            Tab {
+                id: id.clone(),
+                title: if parsed.is_some() { "Cargando…".into() } else { "Nueva pestaña".into() },
+                url: parsed.as_ref().map(|u| u.to_string()).unwrap_or_default(),
+                loading: parsed.is_some(),
+                blank: parsed.is_none(),
+            },
+        );
+        t.active = Some(id.clone());
+        id
     };
+    if let Some(u) = parsed {
+        spawn_view(app, &id, u)?;
+    }
+    layout(app);
+    emit_state(app);
+    Ok(id)
+}
+
+/// Crea la vista web de una pestaña y la deja cargando `parsed`.
+fn spawn_view(app: &AppHandle, id: &str, parsed: url::Url) -> Result<(), String> {
+    let cfg = config(app)?;
+    let w = app.get_window(WINDOW).ok_or("La ventana del examen no está abierta.")?;
+    let folder = shared(app).tabs.lock().unwrap().folder.clone();
+    let id = id.to_string();
 
     let nav_app = app.clone();
     let popup_app = app.clone();
@@ -224,12 +372,18 @@ fn new_tab(app: &AppHandle, url: String) -> Result<String, String> {
         })
         .on_document_title_changed(move |wv, title| {
             let label = wv.label().to_string();
+            let url = wv.url().map(|u| u.to_string()).unwrap_or_default();
+            remember_visit(&title_app, &url, &title);
             update_tab(&title_app, &label, |t| t.title = title);
         })
         .on_page_load(move |wv, payload| {
             let label = wv.label().to_string();
             let url = payload.url().to_string();
             let loading = matches!(payload.event(), PageLoadEvent::Started);
+            if !loading {
+                let title = shared(&load_app).tabs.lock().unwrap().list.iter().find(|t| t.id == label).map(|t| t.title.clone()).unwrap_or_default();
+                remember_visit(&load_app, &url, &title);
+            }
             update_tab(&load_app, &label, |t| {
                 t.url = url;
                 t.loading = loading;
@@ -261,18 +415,38 @@ fn new_tab(app: &AppHandle, url: String) -> Result<String, String> {
             _ => true,
         });
 
-    {
+    let (lw, lh) = logical_size(&w);
+    let view = w
+        .add_child(builder, LogicalPosition::new(0.0, BAR_H), LogicalSize::new(lw, (lh - BAR_H).max(120.0)))
+        .map_err(|e| e.to_string())?;
+    hook_keys(app, &view);
+    Ok(())
+}
+
+/// Lleva la pestaña activa a `u` (ya comprobada). Si es una pestaña nueva, crea su vista web.
+fn navigate_active(app: &AppHandle, u: url::Url) -> Result<(), String> {
+    let (id, blank) = {
         let s = shared(app);
         let mut t = s.tabs.lock().unwrap();
-        t.list.push(Tab { id: id.clone(), title: "Cargando…".into(), url: parsed.to_string(), loading: true });
-        t.active = Some(id.clone());
+        let id = t.active.clone().ok_or("No hay ninguna pestaña abierta.")?;
+        let tab = t.list.iter_mut().find(|x| x.id == id).ok_or("No hay ninguna pestaña abierta.")?;
+        let blank = tab.blank;
+        if blank {
+            tab.blank = false;
+            tab.loading = true;
+            tab.title = "Cargando…".into();
+            tab.url = u.to_string();
+        }
+        (id, blank)
+    };
+    if blank {
+        spawn_view(app, &id, u)?;
+        layout(app);
+        emit_state(app);
+        Ok(())
+    } else {
+        app.get_webview(&id).ok_or("No hay ninguna pestaña abierta.")?.navigate(u).map_err(|e| e.to_string())
     }
-    let (lw, lh) = logical_size(&w);
-    w.add_child(builder, LogicalPosition::new(0.0, BAR_H), LogicalSize::new(lw, (lh - BAR_H).max(120.0)))
-        .map_err(|e| e.to_string())?;
-    layout(app);
-    emit_state(app);
-    Ok(id)
 }
 
 /// Abre una dirección en una pestaña nueva si las normas la permiten.
@@ -285,7 +459,7 @@ fn open_checked(app: &AppHandle, url: &str) -> Result<(), String> {
         notice(app, "Esa web no está permitida en este examen.");
         return Err("Esa web no está permitida en este examen.".into());
     }
-    new_tab(app, parsed.to_string()).map(|_| ())
+    new_tab(app, Some(parsed.to_string())).map(|_| ())
 }
 
 /// Lo que el alumno escribe en la barra: una dirección (con o sin https://).
@@ -338,7 +512,13 @@ fn close_tab(app: &AppHandle, id: &str) -> Result<(), String> {
         let s = shared(app);
         let mut t = s.tabs.lock().unwrap();
         let Some(i) = t.list.iter().position(|x| x.id == id) else { return Ok(()) };
-        t.list.remove(i);
+        let gone = t.list.remove(i);
+        if !gone.blank && gone.url.starts_with("http") {
+            t.closed.push(gone.url);
+            if t.closed.len() > 25 {
+                t.closed.remove(0);
+            }
+        }
         if t.active.as_deref() == Some(id) {
             t.active = t.list.get(i.min(t.list.len().saturating_sub(1))).map(|x| x.id.clone());
         }
@@ -349,7 +529,7 @@ fn close_tab(app: &AppHandle, id: &str) -> Result<(), String> {
     }
     if empty {
         let start = config(app)?.browser.start_url;
-        new_tab(app, start)?;
+        new_tab(app, Some(start))?;
     } else {
         layout(app);
         emit_state(app);
@@ -361,8 +541,7 @@ fn close_tab(app: &AppHandle, id: &str) -> Result<(), String> {
 pub fn reload_home(app: &AppHandle) -> Result<(), String> {
     let w = app.get_window(WINDOW).ok_or("La ventana del examen no está abierta.")?;
     let start: url::Url = config(app)?.browser.start_url.parse().map_err(|_| "URL de inicio no válida")?;
-    let v = active_webview(app).ok_or("No hay ninguna pestaña abierta.")?;
-    v.navigate(start).map_err(|e| e.to_string())?;
+    navigate_active(app, start)?;
     let _ = w.unminimize();
     let _ = w.set_focus();
     Ok(())
@@ -384,11 +563,15 @@ pub async fn browser_state(app: AppHandle) -> Result<serde_json::Value, String> 
     serde_json::to_value(state(&app)).map_err(|e| e.to_string())
 }
 
+fn select(app: &AppHandle, id: String) {
+    shared(app).tabs.lock().unwrap().active = Some(id);
+    layout(app);
+    emit_state(app);
+}
+
 #[tauri::command]
 pub async fn browser_select(app: AppHandle, id: String) -> Result<(), String> {
-    shared(&app).tabs.lock().unwrap().active = Some(id);
-    layout(&app);
-    emit_state(&app);
+    select(&app, id);
     Ok(())
 }
 
@@ -401,10 +584,7 @@ pub async fn browser_close_tab(app: AppHandle, id: String) -> Result<(), String>
 pub async fn browser_new_tab(app: AppHandle, url: Option<String>) -> Result<(), String> {
     match url.as_deref().and_then(normalize) {
         Some(u) => open_checked(&app, u.as_str()),
-        None => {
-            let start = config(&app)?.browser.start_url;
-            new_tab(&app, start).map(|_| ())
-        }
+        None => new_tab(&app, None).map(|_| ()),
     }
 }
 
@@ -417,14 +597,16 @@ pub async fn browser_go(app: AppHandle, input: String) -> Result<(), String> {
         tauri::async_runtime::spawn(async move { report("url_blocked", json!({ "url": s, "source": "exam_browser" })).await });
         return Err("Esa web no está permitida en este examen.".into());
     }
-    let v = active_webview(&app).ok_or("No hay ninguna pestaña abierta.")?;
-    v.navigate(u).map_err(|e| e.to_string())
+    navigate_active(&app, u)
 }
 
 #[tauri::command]
 pub async fn browser_action(app: AppHandle, action: String) -> Result<(), String> {
     if action == "home" {
         return reload_home(&app);
+    }
+    if active_webview(&app).is_none() {
+        return Ok(()); // pestaña nueva: no hay nada que recargar ni historial
     }
     let js = match action.as_str() {
         "back" => "history.back()",
@@ -433,4 +615,181 @@ pub async fn browser_action(app: AppHandle, action: String) -> Result<(), String
         _ => return Err("Acción desconocida".into()),
     };
     active_webview(&app).ok_or("No hay ninguna pestaña abierta.")?.eval(js).map_err(|e| e.to_string())
+}
+
+// ---------------------------------------------------------------------------------------------
+// Atajos de teclado (Ctrl+T, Ctrl+W, Ctrl+Tab…): WebView2 los avisa antes que la página, así que
+// funcionan en cualquier web y en la barra, y la página no los ve.
+// ---------------------------------------------------------------------------------------------
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Key {
+    NewTab,
+    CloseTab,
+    Next,
+    Prev,
+    Index(usize),
+    Last,
+    Reopen,
+    Address,
+    Home,
+    Reload,
+    Back,
+    Forward,
+}
+
+/// Traduce una tecla con sus modificadores. `repeat`: la tecla sigue pulsada (no abre ni cierra
+/// pestañas en bucle, pero sí deja pasar de una a otra).
+fn key_for(vk: u32, ctrl: bool, shift: bool, alt: bool, repeat: bool) -> Option<Key> {
+    let once = |k: Key| (!repeat).then_some(k);
+    match (ctrl, alt) {
+        (true, false) => match vk {
+            0x54 if shift => once(Key::Reopen),       // Ctrl+Mayús+T
+            0x54 | 0x4E => once(Key::NewTab),         // Ctrl+T, Ctrl+N
+            0x57 | 0x73 => once(Key::CloseTab),       // Ctrl+W, Ctrl+F4
+            0x09 if shift => Some(Key::Prev),         // Ctrl+Mayús+Tab
+            0x09 | 0x22 => Some(Key::Next),           // Ctrl+Tab, Ctrl+AvPág
+            0x21 => Some(Key::Prev),                  // Ctrl+RePág
+            0x31..=0x38 => Some(Key::Index((vk - 0x31) as usize)), // Ctrl+1…8
+            0x61..=0x68 => Some(Key::Index((vk - 0x61) as usize)), // teclado numérico
+            0x39 | 0x69 => Some(Key::Last),           // Ctrl+9
+            0x4C => once(Key::Address),               // Ctrl+L
+            0x52 => once(Key::Reload),                // Ctrl+R (y Ctrl+Mayús+R)
+            _ => None,
+        },
+        (false, true) => match vk {
+            0x44 => once(Key::Address), // Alt+D
+            0x24 => once(Key::Home),    // Alt+Inicio
+            0x25 => once(Key::Back),    // Alt+←
+            0x27 => once(Key::Forward), // Alt+→
+            _ => None,
+        },
+        (false, false) if vk == 0x75 && !shift => once(Key::Address), // F6
+        (_, false) if vk == 0x74 => once(Key::Reload),                  // F5, Ctrl+F5
+        (false, false) if vk == 0xA6 => once(Key::Back),               // tecla Atrás del ratón/teclado
+        (false, false) if vk == 0xA7 => once(Key::Forward),
+        _ => None,
+    }
+}
+
+fn run_key(app: &AppHandle, key: Key) {
+    let (ids, active) = {
+        let s = shared(app);
+        let t = s.tabs.lock().unwrap();
+        (t.list.iter().map(|x| x.id.clone()).collect::<Vec<_>>(), t.active.clone())
+    };
+    let pos = active.as_ref().and_then(|a| ids.iter().position(|x| x == a)).unwrap_or(0);
+    let pick = |i: usize| ids.get(i).cloned();
+    match key {
+        Key::NewTab => {
+            let _ = new_tab(app, None);
+        }
+        Key::CloseTab => {
+            if let Some(id) = active {
+                let _ = close_tab(app, &id);
+            }
+        }
+        Key::Next if !ids.is_empty() => select(app, pick((pos + 1) % ids.len()).unwrap()),
+        Key::Prev if !ids.is_empty() => select(app, pick((pos + ids.len() - 1) % ids.len()).unwrap()),
+        Key::Index(i) => {
+            if let Some(id) = pick(i) {
+                select(app, id)
+            }
+        }
+        Key::Last => {
+            if let Some(id) = ids.last().cloned() {
+                select(app, id)
+            }
+        }
+        Key::Reopen => {
+            let url = shared(app).tabs.lock().unwrap().closed.pop();
+            if let Some(u) = url {
+                let _ = open_checked(app, &u);
+            }
+        }
+        Key::Address => {
+            if let Some(bar) = app.get_webview(BAR) {
+                let _ = bar.set_focus();
+            }
+            let _ = app.emit_to(BAR, "browser-focus-address", ());
+        }
+        Key::Home => {
+            let _ = reload_home(app);
+        }
+        Key::Reload | Key::Back | Key::Forward => {
+            let js = match key {
+                Key::Reload => "location.reload()",
+                Key::Back => "history.back()",
+                _ => "history.forward()",
+            };
+            if let Some(v) = active_webview(app) {
+                let _ = v.eval(js);
+            }
+        }
+        _ => {}
+    }
+}
+
+#[cfg(windows)]
+fn hook_keys(app: &AppHandle, view: &tauri::Webview) {
+    use webview2_com::AcceleratorKeyPressedEventHandler;
+    use webview2_com::Microsoft::Web::WebView2::Win32::{
+        COREWEBVIEW2_KEY_EVENT_KIND, COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN, COREWEBVIEW2_KEY_EVENT_KIND_SYSTEM_KEY_DOWN,
+        COREWEBVIEW2_PHYSICAL_KEY_STATUS,
+    };
+    use windows::Win32::UI::Input::KeyboardAndMouse::GetKeyState;
+
+    let app = app.clone();
+    let _ = view.with_webview(move |pw| unsafe {
+        let pressed = |vk: i32| GetKeyState(vk) < 0;
+        let handler = AcceleratorKeyPressedEventHandler::create(Box::new(move |_, args| {
+            let Some(args) = args else { return Ok(()) };
+            let mut kind = COREWEBVIEW2_KEY_EVENT_KIND::default();
+            args.KeyEventKind(&mut kind)?;
+            if kind != COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN && kind != COREWEBVIEW2_KEY_EVENT_KIND_SYSTEM_KEY_DOWN {
+                return Ok(());
+            }
+            let mut vk = 0u32;
+            args.VirtualKey(&mut vk)?;
+            let mut status = COREWEBVIEW2_PHYSICAL_KEY_STATUS::default();
+            args.PhysicalKeyStatus(&mut status)?;
+            let repeat = status.WasKeyDown.as_bool();
+            if let Some(key) = key_for(vk, pressed(0x11), pressed(0x10), pressed(0x12), repeat) {
+                args.SetHandled(true)?;
+                let a = app.clone();
+                // Fuera del hilo principal: abrir una pestaña espera a que este cree la vista.
+                tauri::async_runtime::spawn(async move { run_key(&a, key) });
+            }
+            Ok(())
+        }));
+        let mut token = 0i64;
+        let _ = pw.controller().add_AcceleratorKeyPressed(&handler, &mut token);
+    });
+}
+
+#[cfg(not(windows))]
+fn hook_keys(_app: &AppHandle, _view: &tauri::Webview) {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn shortcuts_map_like_a_browser() {
+        assert_eq!(key_for(0x54, true, false, false, false), Some(Key::NewTab));
+        assert_eq!(key_for(0x54, true, false, false, true), None);
+        assert_eq!(key_for(0x54, true, true, false, false), Some(Key::Reopen));
+        assert_eq!(key_for(0x57, true, false, false, false), Some(Key::CloseTab));
+        assert_eq!(key_for(0x09, true, false, false, true), Some(Key::Next));
+        assert_eq!(key_for(0x09, true, true, false, false), Some(Key::Prev));
+        assert_eq!(key_for(0x33, true, false, false, false), Some(Key::Index(2)));
+        assert_eq!(key_for(0x39, true, false, false, false), Some(Key::Last));
+        assert_eq!(key_for(0x44, false, false, true, false), Some(Key::Address));
+        assert_eq!(key_for(0x52, true, false, false, false), Some(Key::Reload));
+        assert_eq!(key_for(0x74, false, false, false, false), Some(Key::Reload));
+        assert_eq!(key_for(0x25, false, false, true, false), Some(Key::Back));
+        assert_eq!(key_for(0x27, false, false, true, false), Some(Key::Forward));
+        assert_eq!(key_for(0x43, true, false, false, false), None); // Ctrl+C sigue siendo de la página
+        assert_eq!(key_for(0x54, true, false, true, false), None); // AltGr (Ctrl+Alt) no es un atajo
+    }
 }

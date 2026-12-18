@@ -6,18 +6,57 @@
     <title>Navegador del examen</title>
   </head>
   <body class="bar-body">
-    <div class="bar-tabs" role="tablist" aria-label="Pestañas" id="tabs"></div>
-    <form class="bar-tools" id="nav">
-      <button type="button" class="bar-btn" data-act="back" aria-label="Atrás" title="Atrás"><svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6" /></svg></button>
-      <button type="button" class="bar-btn" data-act="forward" aria-label="Adelante" title="Adelante"><svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6" /></svg></button>
-      <button type="button" class="bar-btn" data-act="reload" aria-label="Recargar" title="Recargar"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.34-5.66M20 4v5h-5" /></svg></button>
-      <button type="button" class="bar-btn" data-act="home" aria-label="Página de inicio del examen" title="Página de inicio del examen"><svg viewBox="0 0 24 24"><path d="M4 11l8-7 8 7M6 10v10h12V10" /></svg></button>
-      <div class="bar-address">
-        <svg class="bar-lock" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2" /><path d="M8 11V8a4 4 0 0 1 8 0v3" /></svg>
-        <input id="address" aria-label="Dirección web" autocomplete="off" spellcheck="false" placeholder="Escribe una dirección permitida" />
+    <header class="bar">
+      <div class="bar-tabs" role="tablist" aria-label="Pestañas" id="tabs">
+        <span class="bar-ind" id="ind" aria-hidden="true"></span>
+        <button type="button" class="bar-add" id="add" aria-label="Nueva pestaña (Ctrl+T)" title="Nueva pestaña (Ctrl+T)">
+          <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" /></svg>
+        </button>
       </div>
-      <span class="bar-notice" id="notice" role="status" aria-live="polite"></span>
-    </form>
+      <form class="bar-tools" id="nav">
+        <button type="button" class="bar-btn" data-act="back" aria-label="Atrás" title="Atrás (Alt+←)"><svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6" /></svg></button>
+        <button type="button" class="bar-btn" data-act="forward" aria-label="Adelante" title="Adelante (Alt+→)"><svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6" /></svg></button>
+        <button type="button" class="bar-btn" data-act="reload" aria-label="Recargar" title="Recargar (F5)"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.34-5.66M20 4v5h-5" /></svg></button>
+        <button type="button" class="bar-btn" data-act="home" aria-label="Página de inicio del examen" title="Página de inicio del examen (Alt+Inicio)"><svg viewBox="0 0 24 24"><path d="M4 11l8-7 8 7M6 10v10h12V10" /></svg></button>
+        <div class="bar-address">
+          <svg class="bar-lock" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2" /><path d="M8 11V8a4 4 0 0 1 8 0v3" /></svg>
+          <input id="address" aria-label="Dirección web" autocomplete="off" spellcheck="false" placeholder="Busca o escribe una dirección permitida" />
+        </div>
+        <span class="bar-notice" id="notice" role="status" aria-live="polite"></span>
+        <span class="bar-progress" id="progress" aria-hidden="true"></span>
+      </form>
+    </header>
+
+    <main class="home" id="home" hidden>
+      <div class="home-inner">
+        <p class="home-eyebrow">
+          <svg viewBox="0 0 512 512" aria-hidden="true"><rect width="512" height="512" rx="112" fill="currentColor" /><path d="M140 240a116 116 0 0 1 232 0" fill="none" stroke="#fff" stroke-width="48" stroke-linecap="round" /><rect x="232" y="216" width="48" height="196" rx="24" fill="#fff" /></svg>
+          Navegador del examen
+        </p>
+        <h1 class="home-title" id="home-title"></h1>
+        <div class="home-search">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="M20 20l-4-4" /></svg>
+          <input id="q" autocomplete="off" spellcheck="false" role="combobox" aria-autocomplete="list" aria-controls="results" aria-expanded="false" aria-label="Buscar entre las webs permitidas" placeholder="Busca entre las webs permitidas o escribe una dirección" />
+        </div>
+        <ul class="home-results" id="results" role="listbox" aria-label="Resultados" hidden></ul>
+        <section class="home-block" id="sites-block">
+          <h2>Webs permitidas en este examen</h2>
+          <div class="home-grid" id="sites"></div>
+          <p class="home-more" id="more" hidden></p>
+        </section>
+        <section class="home-block" id="recent-block" hidden>
+          <h2>Visitadas en este examen</h2>
+          <ul class="home-recent" id="recent"></ul>
+        </section>
+      </div>
+      <footer class="home-keys" aria-label="Atajos de teclado">
+        <span><kbd>Ctrl</kbd><kbd>T</kbd> nueva pestaña</span>
+        <span><kbd>Ctrl</kbd><kbd>W</kbd> cerrar</span>
+        <span><kbd>Ctrl</kbd><kbd>Tab</kbd> cambiar</span>
+        <span><kbd>Ctrl</kbd><kbd>Mayús</kbd><kbd>T</kbd> reabrir</span>
+        <span><kbd>Ctrl</kbd><kbd>L</kbd> dirección</span>
+      </footer>
+    </main>
     <script type="module" src="/src/browser.ts"></script>
   </body>
 </html>

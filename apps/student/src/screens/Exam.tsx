@@ -142,12 +142,13 @@ export function Exam({ status, onChange }: { status: AgentStatus; onChange: () =
   return (
     <div className="exam-layout">
       <GuideDialog open={guide} onClose={closeGuide} config={status.config} folder={status.exam_folder} />
-      <ConfirmDialog open={asking} title="¿Terminar el examen?" confirm="Terminar examen" cancel="Seguir con el examen" danger onAnswer={answerFinish}>
+      <ConfirmDialog open={asking} title="¿Terminar el examen?" confirm="Terminar examen" cancel="Seguir con el examen" danger hold onAnswer={answerFinish}>
         <p>Al terminar se quitan las restricciones del ordenador y ya no podrás volver a entrar.</p>
         <ul>
           {paper ? <li>Entrega tu examen en papel al profesor.</li> : <li>Comprueba que has entregado el examen en PoliformaT.</li>}
           <li>Si te falta algo por guardar, hazlo antes.</li>
         </ul>
+        <p className="hold-note">Para terminar, mantén pulsado el botón rojo hasta que se llene.</p>
       </ConfirmDialog>
       <Card className="exam-card enter">
         <p className="eyebrow">{paper ? "Examen en papel con apuntes" : "Examen en PoliformaT"}</p>
