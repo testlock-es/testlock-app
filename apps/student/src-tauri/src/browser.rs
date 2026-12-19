@@ -370,23 +370,43 @@ pub async fn open(app: &AppHandle, folder: Option<PathBuf>) -> Result<(), String
     }
     // Ventana normal y maximizada: el alumno puede volver a TestLock (tiempo, entrega, terminar)
     // con Alt+Tab o la barra de tareas.
-    let w = WindowBuilder::new(app, WINDOW)
+    // Oculta hasta que la barra ha pintado su primera pantalla (`browser_ready`): así no se ve la
+    // ventana en blanco ni las vistas recolocándose. Se crea ya con el tamaño del área útil de la
+    // pantalla de TestLock, para que al enseñarse maximizada no cambie de tamaño delante del alumno.
+    let area = app
+        .get_webview_window("main")
+        .and_then(|m| m.current_monitor().ok().flatten())
+        .or_else(|| app.primary_monitor().ok().flatten())
+        .map(|m| {
+            let f = m.scale_factor();
+            let a = m.work_area();
+            (a.position.x as f64 / f, a.position.y as f64 / f, a.size.width as f64 / f, a.size.height as f64 / f)
+        });
+    let mut b = WindowBuilder::new(app, WINDOW)
         .title(format!("{} — TestLock", cfg.title))
-        .inner_size(1280.0, 860.0)
         .min_inner_size(760.0, 500.0)
         .maximized(true)
+        .visible(false)
         // Sin la barra del sistema: la barra del navegador lleva sus propios botones junto a las pestañas.
         .decorations(false)
-        .shadow(true)
-        .center()
-        .build()
-        .map_err(|e| e.to_string())?;
+        .shadow(true);
+    b = match area {
+        Some((x, y, aw, ah)) => b.inner_size(aw.max(760.0), ah.max(500.0)).position(x, y),
+        None => b.inner_size(1280.0, 860.0).center(),
+    };
+    let w = b.build().map_err(|e| e.to_string())?;
     let (lw, _) = logical_size(&w);
     let bar = w
         .add_child(WebviewBuilder::new(BAR, WebviewUrl::App("browser.html".into())), LogicalPosition::new(0.0, 0.0), LogicalSize::new(lw, BAR_H))
         .map_err(|e| e.to_string())?;
     hook_keys(app, &bar);
     new_tab(app, Some(cfg.browser.start_url.clone()))?;
+    // Por si la barra no llega a avisar: la ventana se enseña igualmente.
+    let late = app.clone();
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(3000)).await;
+        show_window(&late);
+    });
 
     let ev_app = app.clone();
     w.on_window_event(move |ev| match ev {
@@ -737,6 +757,24 @@ pub async fn browser_go(app: AppHandle, input: String) -> Result<(), String> {
 #[tauri::command]
 pub async fn browser_reveal(app: AppHandle, id: String) -> Result<(), String> {
     reveal(&app, &id);
+    Ok(())
+}
+
+/// Enseña la ventana del navegador si aún está oculta (ya colocada y pintada).
+fn show_window(app: &AppHandle) {
+    if let Some(w) = app.get_window(WINDOW) {
+        if !w.is_visible().unwrap_or(true) {
+            let _ = w.show();
+            let _ = w.set_focus();
+            layout(app);
+        }
+    }
+}
+
+/// La barra ha pintado su primera pantalla: se enseña la ventana.
+#[tauri::command]
+pub async fn browser_ready(app: AppHandle) -> Result<(), String> {
+    show_window(&app);
     Ok(())
 }
 

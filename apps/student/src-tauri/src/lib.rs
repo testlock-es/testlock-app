@@ -391,6 +391,7 @@ pub fn run() {
             open_test_browser,
             app_ready,
             browser::browser_background,
+            browser::browser_ready,
             latest_version,
         ])
         .run(tauri::generate_context!())

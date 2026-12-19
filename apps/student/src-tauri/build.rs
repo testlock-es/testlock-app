@@ -24,6 +24,7 @@ fn main() {
         "browser_action",
         "browser_reveal",
         "browser_background",
+        "browser_ready",
         "open_test_browser",
         "app_ready",
     ])))

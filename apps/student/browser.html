@@ -4,6 +4,15 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Navegador del examen</title>
+    <script>
+      // Tema y fondo antes del primer pintado: nada de blanco en modo oscuro.
+      (function () {
+        var t = localStorage.getItem("testlock-theme");
+        var dark = t === "dark" || (t !== "light" && matchMedia("(prefers-color-scheme: dark)").matches);
+        if (t === "light" || t === "dark") document.documentElement.dataset.theme = t;
+        document.documentElement.style.background = dark ? "#15181d" : "#ffffff";
+      })();
+    </script>
   </head>
   <body class="bar-body">
     <header class="bar">

@@ -19,6 +19,7 @@
     "allow-browser-go",
     "allow-browser-action",
     "allow-browser-reveal",
-    "allow-browser-background"
+    "allow-browser-background",
+    "allow-browser-ready"
   ]
 }

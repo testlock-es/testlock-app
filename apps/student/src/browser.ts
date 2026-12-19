@@ -634,4 +634,15 @@ void listen("browser-focus-address", () => {
   const active = state.tabs.find((t) => t.id === state.active);
   if (active?.blank) q.focus(); else { address.focus(); address.select(); }
 });
-void invoke<State>("browser_state").then((s) => { state = s; render(); });
+void invoke<State>("browser_state").then((s) => { state = s; render(); ready(); });
+
+/** Primera pantalla pintada (con sus fuentes): TestLock enseña la ventana, ya colocada. */
+let readySent = false;
+function ready() {
+  if (readySent) return;
+  readySent = true;
+  const fonts = document.fonts?.ready ?? Promise.resolve();
+  void Promise.race([fonts, new Promise((r) => setTimeout(r, 800))]).then(() =>
+    requestAnimationFrame(() => requestAnimationFrame(() => { void invoke("browser_ready").catch(() => {}); })),
+  );
+}
