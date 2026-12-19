@@ -438,8 +438,8 @@ fn new_tab(app: &AppHandle, url: Option<String>) -> Result<String, String> {
         let mut t = s.tabs.lock().unwrap();
         t.next += 1;
         let id = format!("tab-{}", t.next);
-        // Junto a la pestaña activa, como en cualquier navegador.
-        let at = t.active.as_ref().and_then(|a| t.list.iter().position(|x| &x.id == a)).map(|i| i + 1).unwrap_or(t.list.len());
+        // Siempre al final de la fila.
+        let at = t.list.len();
         t.list.insert(
             at,
             Tab {

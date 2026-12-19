@@ -4,6 +4,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import "./browser.css";
+import { paintTheme } from "./lib/wave";
 
 interface Tab { id: string; title: string; url: string; loading: boolean; blank: boolean; shown: boolean }
 interface Shortcut { url: string; host: string }
@@ -68,17 +69,32 @@ let lastHomeTab: string | null = null;
 // ---------------------------------------------------------------------------------------------
 // Tema (el mismo que la ventana de TestLock, también si cambia mientras está abierto)
 // ---------------------------------------------------------------------------------------------
-function applyTheme() {
+function setThemeAttr() {
   const t = localStorage.getItem("testlock-theme");
   if (t === "light" || t === "dark") document.documentElement.dataset.theme = t;
   else delete document.documentElement.dataset.theme;
+}
+/** Cambio de tema desde la ventana de TestLock: con la misma onda, desde la esquina de arriba a la
+ *  derecha (donde está el selector de tema en TestLock). */
+function themeChanged() {
+  const before = getComputedStyle(document.documentElement).getPropertyValue("--home-bg").trim();
+  const probe = document.documentElement.dataset.theme;
+  setThemeAttr();
+  const after = getComputedStyle(document.documentElement).getPropertyValue("--home-bg").trim();
+  if (before === after) { applyTheme(); return; }
+  // Vuelve al tema anterior un instante para que la captura «vieja» sea la de antes.
+  if (probe) document.documentElement.dataset.theme = probe; else delete document.documentElement.dataset.theme;
+  paintTheme({ x: innerWidth - 60, y: 20 }, applyTheme);
+}
+function applyTheme() {
+  setThemeAttr();
   // TestLock pinta la barra de este color mientras crece: así no asoma blanco al abrir el inicio.
   const bg = getComputedStyle(document.documentElement).getPropertyValue("--home-bg").trim();
   if (/^#[0-9a-f]{6}$/i.test(bg)) void invoke("browser_background", { color: bg }).catch(() => {});
 }
 applyTheme();
-window.addEventListener("storage", (e) => { if (e.key === "testlock-theme") applyTheme(); });
-matchMedia("(prefers-color-scheme: dark)").addEventListener("change", applyTheme);
+window.addEventListener("storage", (e) => { if (e.key === "testlock-theme") themeChanged(); });
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", themeChanged);
 
 // ---------------------------------------------------------------------------------------------
 // Nombres e iconos de las webs
@@ -237,7 +253,12 @@ tabsEl.addEventListener("pointerleave", () => { clearTimeout(thawTimer); thawTim
 tabsEl.addEventListener("pointerenter", () => clearTimeout(thawTimer));
 // Al cambiar el tamaño de la ventana, sin animación (seguiría al borde con retraso).
 let resizeTimer: ReturnType<typeof setTimeout> | undefined;
+// (Solo cuando cambia el ancho: al abrir el inicio, la barra crece en alto y eso no debe cortar la
+// animación de la pestaña nueva.)
+let lastW = innerWidth;
 window.addEventListener("resize", () => {
+  if (innerWidth === lastW) return;
+  lastW = innerWidth;
   tabsEl.classList.add("no-anim");
   if (!frozen) fitTabs();
   clearTimeout(resizeTimer);

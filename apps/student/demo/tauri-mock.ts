@@ -90,7 +90,7 @@ function titleFor(url: string) {
 }
 function openTab(url?: string | null) {
   const id = `tab-${++br.next}`;
-  const at = br.tabs.findIndex((t) => t.id === br.active) + 1 || br.tabs.length;
+  const at = br.tabs.length;
   br.tabs.splice(at, 0, { id, title: url ? "Cargando…" : "Nueva pestaña", url: url ?? "", loading: !!url, blank: !url, shown: false });
   br.active = id;
   if (url) setTimeout(() => { const t = br.tabs.find((x) => x.id === id); if (t) { t.loading = false; t.title = titleFor(url); pushBrowser(); revealSoon(id); } }, 900);

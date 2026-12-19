@@ -240,10 +240,16 @@ kbd { display: inline-block; min-width: 18px; margin-right: 3px; padding: 1px 5p
   background:
     radial-gradient(120% 70% at 50% -10%, color-mix(in srgb, var(--accent) 9%, transparent), transparent 60%),
     radial-gradient(60% 50% at 100% 100%, color-mix(in srgb, var(--accent) 6%, transparent), transparent 70%); }
-.home-mark { position: absolute; z-index: -1; right: -90px; bottom: -130px; width: min(520px, 46vw); height: auto; pointer-events: none; opacity: 0.055; color: var(--accent); }
+.home-mark { position: absolute; z-index: -1; right: -140px; bottom: -200px; width: min(820px, 64vw); height: auto; pointer-events: none; opacity: 0.1; color: var(--accent); }
 .home-mark path { fill: none; stroke: currentColor; stroke-width: 48; stroke-linecap: round; }
 .home-mark rect { fill: currentColor; stroke: none; }
-:root[data-theme="dark"] .home-mark { opacity: 0.06; }
-@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .home-mark { opacity: 0.06; } }
+:root[data-theme="dark"] .home-mark { opacity: 0.075; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .home-mark { opacity: 0.075; } }
 .home.enter .home-mark { animation: mark-in 900ms var(--ease-out) both; }
 @keyframes mark-in { from { opacity: 0; transform: translate(14px, 14px); } }
+
+/* Cambio de tema con la onda (View Transitions) */
+::view-transition-old(root), ::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
+::view-transition-old(root) { z-index: 1; }
+::view-transition-new(root) { z-index: 2; }
+.theme-painting * { transition: none !important; }

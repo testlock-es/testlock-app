@@ -3,16 +3,19 @@
  * pulsado, crece deprisa y se calma al cubrir la ventana. Usa View Transitions; sin ellas, o con
  * «reducir movimiento», el cambio es inmediato. `change` debe dejar el DOM ya con el tema nuevo.
  */
-export function paintTheme(from: Element | null, change: () => void) {
+export function paintTheme(from: Element | { x: number; y: number } | null, change: () => void) {
   const doc = document as Document & { startViewTransition?: (cb: () => void) => { ready: Promise<void>; finished: Promise<void> } };
   const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
   if (!doc.startViewTransition || still || !from) {
     change();
     return;
   }
-  const box = from.getBoundingClientRect();
-  const x = box.left + box.width / 2;
-  const y = box.top + box.height / 2;
+  let x: number, y: number;
+  if (from instanceof Element) {
+    const box = from.getBoundingClientRect();
+    x = box.left + box.width / 2;
+    y = box.top + box.height / 2;
+  } else ({ x, y } = from);
   const far = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y));
   const frames: Keyframe[] = [];
   const F = 36;

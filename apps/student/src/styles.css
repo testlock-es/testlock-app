@@ -389,9 +389,8 @@ kbd { font-family: var(--mono); font-size: 0.8em; padding: 0.1em 0.45em; border-
 
 /* Normas: siempre caben en la ventana (dos columnas cuando hay anchura; si no, se desplaza dentro) */
 .sheet-backdrop { padding: 20px; }
-/* La ventana se va en body (portal) y deja libre la barra de título, que sigue moviendo y cerrando la ventana */
-.sheet-backdrop { top: 46px; }
-.sheet:not(.confirm) { width: min(980px, 100%); max-height: calc(100vh - 86px); max-height: calc(100dvh - 86px); }
+/* La ventana se va en body (portal) y oscurece toda la app, también la barra de título */
+.sheet:not(.confirm) { width: min(980px, 100%); max-height: calc(100vh - 92px); max-height: calc(100dvh - 92px); }
 .sheet-body { min-height: 0; }
 @media (min-width: 860px) {
   /* «Durante el examen» (la lista larga) a la izquierda; lo demás, a la derecha. */
