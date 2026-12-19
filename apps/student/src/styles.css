@@ -87,13 +87,27 @@ code { font-family: var(--mono); font-size: 0.82em; background: var(--surface-2)
 .titlebar .logo { pointer-events: none; }
 .titlebar-fill { flex: 1; align-self: stretch; }
 .win-controls { display: flex; align-self: stretch; }
-.win-btn { width: 46px; border: 0; padding: 0; background: transparent; color: var(--muted); display: grid; place-items: center; cursor: default; transition: background-color 0.12s, color 0.12s; }
-.win-btn svg { width: 11px; height: 11px; fill: none; stroke: currentColor; stroke-width: 1.3; stroke-linecap: round; stroke-linejoin: round; }
-.win-controls:not(.mac) .win-btn:hover { background: color-mix(in srgb, var(--text) 8%, transparent); color: var(--text); }
-.win-controls:not(.mac) .win-btn:active { background: color-mix(in srgb, var(--text) 14%, transparent); }
-.win-controls:not(.mac) .win-close:hover { background: #e5484d; color: #fff; }
-.win-controls:not(.mac) .win-close:active { background: #c93b40; color: #fff; }
-.win-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: -4px; }
+/* Windows y Linux: botones propios, sin el cuadrado gris del sistema. Al pasar el ratón aparece un
+   círculo suave desde el centro y el icono se mueve un poco (cerrar gira, maximizar crece). */
+.win-btn { position: relative; width: 42px; border: 0; padding: 0; background: transparent; color: var(--muted); display: grid; place-items: center; cursor: default; transition: color 0.25s var(--ease); }
+.win-btn svg { position: relative; z-index: 1; width: 11px; height: 11px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; transition: transform 0.45s cubic-bezier(0.22, 1, 0.36, 1); }
+.win-controls:not(.mac) { padding-right: 6px; gap: 2px; }
+.win-controls:not(.mac) .win-btn::before {
+  content: ""; position: absolute; left: 50%; top: 50%; width: 30px; height: 30px; margin: -15px 0 0 -15px; border-radius: 50%;
+  background: color-mix(in srgb, var(--text) 9%, transparent); opacity: 0; transform: scale(0.4);
+  transition: transform 0.4s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.25s var(--ease), background-color 0.25s var(--ease);
+}
+.win-controls:not(.mac) .win-btn:hover { color: var(--text); }
+.win-controls:not(.mac) .win-btn:hover::before { opacity: 1; transform: none; }
+.win-controls:not(.mac) .win-btn:active::before { transform: scale(0.88); background: color-mix(in srgb, var(--text) 14%, transparent); }
+.win-controls:not(.mac) .win-min:hover svg { transform: scaleX(1.18); }
+.win-controls:not(.mac) .win-max:hover svg { transform: scale(1.12); }
+.win-controls:not(.mac) .win-close:hover { color: #fff; }
+.win-controls:not(.mac) .win-close:hover::before { background: #e5484d; }
+.win-controls:not(.mac) .win-close:hover svg { transform: rotate(90deg); }
+.win-controls:not(.mac) .win-close:active::before { background: #c93b40; }
+.win-btn:focus-visible { outline: none; }
+.win-btn:focus-visible::before { opacity: 1 !important; transform: none !important; box-shadow: 0 0 0 2px var(--accent); }
 /* macOS: los tres círculos de siempre, a la izquierda */
 .win-controls.mac { order: -1; gap: 8px; align-items: center; align-self: center; margin-right: 8px; }
 .win-controls.mac .win-btn { width: 12px; height: 12px; border-radius: 50%; color: transparent; box-shadow: inset 0 0 0 0.5px rgba(0, 0, 0, 0.12); }
@@ -390,3 +404,36 @@ kbd { font-family: var(--mono); font-size: 0.8em; padding: 0.1em 0.45em; border-
 .test-browser { margin-top: 18px; display: inline-flex; align-items: center; gap: 10px; padding: 8px 12px; border: 1px dashed var(--border); border-radius: 10px; background: transparent; color: var(--muted); font: inherit; font-size: 0.86rem; cursor: pointer; transition: color 0.15s, border-color 0.15s, background-color 0.15s; }
 .test-browser:hover { color: var(--text); border-color: var(--muted); background: var(--surface-2); }
 .test-badge { padding: 1px 7px; border-radius: 999px; background: color-mix(in srgb, #d97706 18%, transparent); color: #b45309; font-size: 0.72rem; font-weight: 700; letter-spacing: 0.02em; text-transform: uppercase; }
+
+/* Actualización: un botón a lo ancho de los campos que se convierte en la barra de descarga */
+.update-cta { --uc-ease: cubic-bezier(0.22, 1, 0.36, 1); position: relative; width: min(400px, 100%); height: 44px; display: block; }
+a.update-cta { display: flex; align-items: center; justify-content: center; gap: 8px; height: auto; font-size: 0.86rem; font-weight: 600; color: var(--accent); text-decoration: none; }
+a.update-cta svg, .uc-label svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.uc-btn {
+  position: absolute; left: 0; right: 0; top: 50%; height: 44px; transform: translateY(-50%);
+  border: 0; border-radius: 12px; padding: 0; overflow: hidden; cursor: pointer;
+  background: var(--accent-soft); color: var(--accent); font: inherit; font-size: 0.9rem; font-weight: 650;
+  transition: height 0.6s var(--uc-ease), border-radius 0.6s var(--uc-ease), background-color 0.45s var(--uc-ease), box-shadow 0.3s;
+}
+.uc-btn:hover { background: color-mix(in srgb, var(--accent) 16%, var(--surface)); }
+.uc-btn:active { transform: translateY(-50%) scale(0.985); }
+.uc-btn:focus-visible { outline: none; box-shadow: var(--ring); }
+.uc-label { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 8px; transition: opacity 0.25s var(--uc-ease), transform 0.5s var(--uc-ease); }
+.uc-track { position: absolute; inset: 0; opacity: 0; transition: opacity 0.4s var(--uc-ease) 0.15s; }
+.uc-track i { display: block; height: 100%; width: calc(var(--k, 0) * 100%); background: var(--accent); border-radius: inherit; transition: width 0.5s var(--uc-ease); }
+.uc-track i.busy { width: 28%; border-radius: 99px; animation: uc-slide 1.6s cubic-bezier(0.45, 0, 0.55, 1) infinite; }
+@keyframes uc-slide { from { transform: translateX(-100%); } to { transform: translateX(360%); } }
+.uc-note { position: absolute; left: 0; right: 0; top: calc(50% + 12px); text-align: center; font-size: 0.78rem; color: var(--muted); font-variant-numeric: tabular-nums; opacity: 0; transition: opacity 0.4s var(--uc-ease) 0.2s; }
+.update-cta.is-progress .uc-btn { height: 8px; border-radius: 99px; cursor: default; background: color-mix(in srgb, var(--accent) 16%, transparent); }
+.update-cta.is-progress .uc-btn:active { transform: translateY(-50%); }
+.update-cta.is-progress .uc-label { opacity: 0; transform: scale(0.96); }
+.update-cta.is-progress .uc-track { opacity: 1; }
+.update-cta.is-progress .uc-note, .update-cta .uc-note:not(:empty) { opacity: 1; }
+@media (prefers-reduced-motion: reduce) { .uc-btn, .uc-label, .uc-track, .uc-track i, .uc-note { transition: none; } }
+
+/* Cambio de tema con la onda (View Transitions): sin el fundido por defecto, la nueva encima */
+::view-transition-old(root), ::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
+::view-transition-old(root) { z-index: 1; }
+::view-transition-new(root) { z-index: 2; }
+.theme-painting * { transition: none !important; }
+.theme-painting .theme-toggle .glide { transition: transform 0.32s cubic-bezier(0.34, 1.36, 0.5, 1) !important; }

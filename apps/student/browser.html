@@ -7,11 +7,21 @@
   </head>
   <body class="bar-body">
     <header class="bar">
-      <div class="bar-tabs" role="tablist" aria-label="Pestañas" id="tabs">
-        <span class="bar-ind" id="ind" aria-hidden="true"></span>
-        <button type="button" class="bar-add" id="add" aria-label="Nueva pestaña (Ctrl+T)" title="Nueva pestaña (Ctrl+T)">
-          <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" /></svg>
-        </button>
+      <!-- Fila de arriba: pestañas y botones de la ventana (la ventana no lleva la barra del sistema).
+           Se arrastra desde cualquier hueco de la fila; doble clic para maximizar. -->
+      <div class="bar-top" data-tauri-drag-region>
+        <div class="bar-tabs" role="tablist" aria-label="Pestañas" id="tabs" data-tauri-drag-region>
+          <span class="bar-ind" id="ind" aria-hidden="true"></span>
+          <button type="button" class="bar-add" id="add" aria-label="Nueva pestaña (Ctrl+T)" title="Nueva pestaña (Ctrl+T)">
+            <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" /></svg>
+          </button>
+        </div>
+        <span class="bar-drag" data-tauri-drag-region></span>
+        <div class="win-controls" id="win">
+          <button type="button" class="win-btn win-min" data-win="min" aria-label="Minimizar"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 6h7" /></svg></button>
+          <button type="button" class="win-btn win-max" data-win="max" aria-label="Maximizar"><svg viewBox="0 0 12 12" aria-hidden="true"><rect x="2.5" y="2.5" width="7" height="7" rx="1.2" /></svg></button>
+          <button type="button" class="win-btn win-close" data-win="close" aria-label="Cerrar el navegador"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M3 3l6 6M9 3l-6 6" /></svg></button>
+        </div>
       </div>
       <form class="bar-tools" id="nav">
         <button type="button" class="bar-btn" data-act="back" aria-label="Atrás" title="Atrás (Alt+←)"><svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6" /></svg></button>
@@ -29,6 +39,10 @@
 
     <div class="stage" id="stage">
       <main class="home" id="home" aria-hidden="true">
+        <svg class="home-mark" viewBox="92 100 328 340" aria-hidden="true">
+          <path d="M140 240a116 116 0 0 1 232 0" />
+          <rect x="232" y="216" width="48" height="220" rx="24" />
+        </svg>
         <div class="home-inner">
           <p class="home-title" id="home-title"></p>
           <div class="home-search">

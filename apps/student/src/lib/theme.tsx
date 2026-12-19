@@ -1,4 +1,6 @@
 import { useEffect, useState, type CSSProperties } from "react";
+import { flushSync } from "react-dom";
+import { paintTheme } from "./wave";
 
 /** Tema de la interfaz: el del sistema, o claro u oscuro elegido a mano (se recuerda). */
 export type Theme = "system" | "light" | "dark";
@@ -12,6 +14,12 @@ function stored(): Theme {
 function apply(t: Theme) {
   if (t === "system") delete document.documentElement.dataset.theme;
   else document.documentElement.dataset.theme = t;
+}
+
+/** Claro u oscuro, tal y como se ve ahora («automático» depende del sistema). */
+function visible(t: Theme): "light" | "dark" {
+  if (t !== "system") return t;
+  return matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
 }
 
 /** Llamar antes de pintar para no ver un destello del otro tema. */
@@ -41,11 +49,17 @@ export function ThemeToggle({ className = "" }: { className?: string }) {
     if (theme === "system") localStorage.removeItem(KEY);
     else localStorage.setItem(KEY, theme);
   }, [theme]);
+  // Si el tema que se ve cambia, con la onda; si no (p. ej. de oscuro a automático en oscuro), sin ella.
+  const pick = (t: Theme, from: Element) => {
+    if (t === theme) return;
+    if (visible(t) === visible(theme)) { setTheme(t); return; }
+    paintTheme(from, () => { apply(t); flushSync(() => setTheme(t)); });
+  };
   return (
     <div className={`theme-toggle ${className}`} role="radiogroup" aria-label="Tema" style={{ "--i": ORDER.indexOf(theme) } as CSSProperties}>
       <span className="glide" aria-hidden="true" />
       {ORDER.map((t) => (
-        <button key={t} type="button" role="radio" aria-checked={theme === t} className={theme === t ? "on" : ""} title={LABELS[t]} aria-label={LABELS[t]} onClick={() => setTheme(t)}>
+        <button key={t} type="button" role="radio" aria-checked={theme === t} className={theme === t ? "on" : ""} title={LABELS[t]} aria-label={LABELS[t]} onClick={(e) => pick(t, e.currentTarget)}>
           {ICONS[t]}
         </button>
       ))}

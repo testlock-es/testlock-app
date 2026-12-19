@@ -27,17 +27,17 @@ export function TitleBar({ children }: { children: ReactNode }) {
   }, []);
 
   const close = (
-    <button key="close" type="button" className="win-btn win-close" aria-label="Cerrar" title="Cerrar" onClick={() => win()?.close()}>
+    <button key="close" type="button" className="win-btn win-close" aria-label="Cerrar" onClick={() => win()?.close()}>
       <svg viewBox="0 0 12 12" aria-hidden="true"><path d="M3 3l6 6M9 3l-6 6" /></svg>
     </button>
   );
   const min = (
-    <button key="min" type="button" className="win-btn win-min" aria-label="Minimizar" title="Minimizar" onClick={() => win()?.minimize()}>
+    <button key="min" type="button" className="win-btn win-min" aria-label="Minimizar" onClick={() => win()?.minimize()}>
       <svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 6h7" /></svg>
     </button>
   );
   const max = (
-    <button key="max" type="button" className="win-btn win-max" aria-label={maximized ? "Restaurar" : "Maximizar"} title={maximized ? "Restaurar" : "Maximizar"} onClick={() => win()?.toggleMaximize()}>
+    <button key="max" type="button" className="win-btn win-max" aria-label={maximized ? "Restaurar" : "Maximizar"} onClick={() => win()?.toggleMaximize()}>
       {maximized ? (
         <svg viewBox="0 0 12 12" aria-hidden="true"><path d="M4.5 2.5h5v5M2.5 4.5h5v5h-5z" /></svg>
       ) : (

@@ -1,10 +1,9 @@
-import { useState, type FormEvent } from "react";
+import { useState, type CSSProperties, type FormEvent } from "react";
 import { agent, type AgentStatus, errorText } from "../lib/agent";
 import { supabase, functionError, SUPABASE_URL, SUPABASE_ANON_KEY } from "../lib/supabase";
 import { Button, ErrorNote, Icon } from "./ui";
 import type { UpdateInfo } from "../lib/update";
 import { GuideDialog } from "./Guide";
-import { ProgressButton } from "./motion";
 
 interface JoinResponse {
   session_id: string;
@@ -169,25 +168,25 @@ function UpdateNote({ update }: { update: UpdateInfo }) {
     }
   }
 
+  // Sin recuadro ni textos de más: un botón que, al pulsarlo, se estira y se convierte en la barra de
+  // descarga, con el mismo ancho que los campos de abajo.
+  if (!update.install) {
+    return (
+      <a className="update-cta enter" href="https://testlock.es/descargar" target="_blank" rel="noreferrer">
+        <Icon name="save" />Versión {update.version} disponible en testlock.es
+      </a>
+    );
+  }
+  const pct = progress == null ? null : Math.round(progress * 100);
   return (
-    <div className="update enter" role="status">
-      <span className="icon-tile"><Icon name="save" /></span>
-      <div className="update-text">
-        <b>Hay una versión nueva ({update.version})</b>
-        <span>
-          {error ??
-            (update.install
-              ? installing
-                ? "Descargando e instalando… La app se volverá a abrir sola."
-                : "Tarda menos de un minuto. Hazlo antes del examen."
-              : "Descárgala en testlock.es/descargar antes del examen.")}
-        </span>
-      </div>
-      {update.install && (
-        <ProgressButton progress={progress} onClick={install} working="Preparando">
-          Actualizar
-        </ProgressButton>
-      )}
+    <div className={`update-cta enter${installing ? " is-progress" : ""}`} role="status" aria-live="polite" style={{ "--k": progress ?? 0 } as CSSProperties}>
+      <button type="button" className="uc-btn" onClick={installing ? undefined : install} aria-disabled={installing || undefined}>
+        <span className="uc-label"><Icon name="save" />Actualizar a la versión {update.version}</span>
+        <span className="uc-track" aria-hidden="true"><i className={progress === null ? "busy" : ""} /></span>
+      </button>
+      <span className="uc-note">
+        {error ?? (installing ? (pct === null ? "Preparando…" : pct >= 100 ? "Instalando… la app se abrirá sola" : `Descargando · ${pct} %`) : "")}
+      </span>
     </div>
   );
 }

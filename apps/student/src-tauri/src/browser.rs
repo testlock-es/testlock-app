@@ -375,6 +375,9 @@ pub async fn open(app: &AppHandle, folder: Option<PathBuf>) -> Result<(), String
         .inner_size(1280.0, 860.0)
         .min_inner_size(760.0, 500.0)
         .maximized(true)
+        // Sin la barra del sistema: la barra del navegador lleva sus propios botones junto a las pestañas.
+        .decorations(false)
+        .shadow(true)
         .center()
         .build()
         .map_err(|e| e.to_string())?;

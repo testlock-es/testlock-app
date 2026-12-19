@@ -2,6 +2,7 @@
 // nuevas (accesos a las webs permitidas y buscador). Habla solo con TestLock.
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import "./browser.css";
 
 interface Tab { id: string; title: string; url: string; loading: boolean; blank: boolean; shown: boolean }
@@ -19,6 +20,31 @@ interface State {
 }
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
+
+// Botones propios de la ventana (no lleva la barra del sistema). En macOS, a la izquierda.
+function win() {
+  try { return getCurrentWindow(); } catch { return null; }
+}
+if (/Mac/.test(navigator.userAgent)) document.body.classList.add("mac");
+document.getElementById("win")?.addEventListener("click", (e) => {
+  const b = (e.target as HTMLElement).closest<HTMLButtonElement>("[data-win]");
+  const w = win();
+  if (!b || !w) return;
+  if (b.dataset.win === "min") void w.minimize();
+  else if (b.dataset.win === "max") void w.toggleMaximize();
+  else void w.close();
+});
+{
+  const w = win();
+  const maxBtn = document.querySelector<HTMLButtonElement>('[data-win="max"]');
+  const sync = () => w?.isMaximized().then((m) => {
+    if (!maxBtn) return;
+    maxBtn.setAttribute("aria-label", m ? "Restaurar" : "Maximizar");
+    maxBtn.querySelector("svg")!.innerHTML = m ? '<path d="M4.5 2.5h5v5M2.5 4.5h5v5h-5z" />' : '<rect x="2.5" y="2.5" width="7" height="7" rx="1.2" />';
+  }).catch(() => {});
+  sync();
+  w?.onResized(sync).catch(() => {});
+}
 const tabsEl = $("tabs");
 const ind = $("ind");
 const addBtn = $<HTMLButtonElement>("add");
@@ -31,7 +57,6 @@ const results = $("results");
 const opening = $("opening");
 
 const reduced = matchMedia("(prefers-reduced-motion: reduce)");
-const EASE = "cubic-bezier(0.23, 1, 0.32, 1)";
 const MAX_SITES = 12;
 
 let state: State = { tabs: [], active: null, start_url: null, title: "", shortcuts: [], search: [], history: [] };
@@ -181,62 +206,65 @@ function newTabGlyph() {
   return s;
 }
 
-function animateIn(el: HTMLElement) {
-  if (reduced.matches) return;
-  const w = el.getBoundingClientRect().width;
-  el.animate(
-    [
-      { maxWidth: "0px", minWidth: "0px", opacity: 0, transform: "translateY(6px)" },
-      { maxWidth: `${w}px`, minWidth: `${Math.min(w, 96)}px`, opacity: 1, transform: "none" },
-    ],
-    { duration: 220, easing: EASE },
-  );
-  track(240);
-}
-
-// Al cerrar una pestaña, las demás conservan su ancho mientras el ratón siga sobre las pestañas
-// (como en Chrome): la cerrada se pliega, las de su izquierda no se mueven nada y las de su derecha
-// se deslizan a ocupar su hueco. Al salir el ratón, todas recuperan su ancho con suavidad.
+// Anchos de las pestañas: todas miden lo mismo (entre 96 y 220 px) y el cambio se anima con una
+// transición de su base flexible (variable --tw en la tira). Al cerrar una pestaña con el ratón
+// sobre la tira, el ancho no cambia (como en Chrome): la cerrada se pliega, las de su izquierda no se
+// mueven y las de su derecha ocupan su hueco. Al salir el ratón, todas se ajustan con suavidad.
+const TAB_MIN = 96;
+const TAB_MAX = 220;
+const TAB_MS = 300;
 let frozen = false;
 let thawTimer: ReturnType<typeof setTimeout> | undefined;
-function freezeWidths() {
-  clearTimeout(thawTimer);
-  for (const t of tabEls.values()) {
-    if (t.classList.contains("leaving")) continue;
-    const w = t.getBoundingClientRect().width;
-    t.style.flex = `0 0 ${w}px`;
-    t.style.minWidth = "0px";
+
+function fitTabs() {
+  const live = [...tabEls.values()].filter((t) => !t.classList.contains("leaving")).length;
+  if (!live) return;
+  const cs = getComputedStyle(tabsEl);
+  const avail = tabsEl.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - addBtn.offsetWidth - 8 - 2 * live;
+  const w = Math.max(TAB_MIN, Math.min(TAB_MAX, Math.floor(avail / live)));
+  if (tabsEl.style.getPropertyValue("--tw") !== `${w}px`) {
+    tabsEl.style.setProperty("--tw", `${w}px`);
+    track(TAB_MS + 40);
   }
-  frozen = true;
-  if (!tabsEl.matches(":hover")) thawTimer = setTimeout(thawWidths, 900);
 }
+
 function thawWidths() {
   if (!frozen) return;
   frozen = false;
-  const els = [...tabEls.values()];
-  // De su ancho fijo al de siempre, con transición (la barra de la activa los sigue).
-  els.forEach((t) => { t.style.transition = "flex-basis 220ms cubic-bezier(0.23, 1, 0.32, 1), color 120ms"; t.style.flex = ""; t.style.minWidth = ""; });
-  track(260);
-  setTimeout(() => els.forEach((t) => { t.style.transition = ""; }), 260);
+  fitTabs();
 }
-tabsEl.addEventListener("pointerleave", () => { clearTimeout(thawTimer); thawTimer = setTimeout(thawWidths, 250); });
+tabsEl.addEventListener("pointerleave", () => { clearTimeout(thawTimer); thawTimer = setTimeout(thawWidths, 300); });
 tabsEl.addEventListener("pointerenter", () => clearTimeout(thawTimer));
+// Al cambiar el tamaño de la ventana, sin animación (seguiría al borde con retraso).
+let resizeTimer: ReturnType<typeof setTimeout> | undefined;
+window.addEventListener("resize", () => {
+  tabsEl.classList.add("no-anim");
+  if (!frozen) fitTabs();
+  clearTimeout(resizeTimer);
+  resizeTimer = setTimeout(() => tabsEl.classList.remove("no-anim"), 120);
+});
+
+function animateIn(el: HTMLElement) {
+  if (reduced.matches) return;
+  // Entra desde ancho cero y transparente; la transición CSS la lleva a su ancho.
+  el.classList.add("entering");
+  void el.offsetWidth;
+  requestAnimationFrame(() => el.classList.remove("entering"));
+  track(TAB_MS + 40);
+}
 
 function animateOut(el: HTMLElement) {
-  freezeWidths();
   el.classList.add("leaving");
   el.removeAttribute("role");
-  const w = el.getBoundingClientRect().width;
   if (reduced.matches) { el.remove(); return; }
-  const a = el.animate(
-    [
-      { maxWidth: `${w}px`, minWidth: `${w}px`, opacity: 1 },
-      { maxWidth: "0px", minWidth: "0px", opacity: 0, paddingLeft: "0px", paddingRight: "0px" },
-    ],
-    { duration: 180, easing: EASE, fill: "forwards" },
-  );
-  a.onfinish = () => el.remove();
-  track(200);
+  // Con el ratón encima, el resto conserva su ancho; si no (Ctrl+W), se reajustan a la vez.
+  if (tabsEl.matches(":hover")) { frozen = true; clearTimeout(thawTimer); }
+  else fitTabs();
+  let done = false;
+  const end = () => { if (!done) { done = true; el.remove(); } };
+  el.addEventListener("transitionend", (e) => { if (e.target === el && e.propertyName === "flex-basis") end(); });
+  setTimeout(end, TAB_MS + 120);
+  track(TAB_MS + 40);
 }
 
 /** Mientras las pestañas cambian de ancho, el fondo de la activa las sigue sin retraso. */
@@ -269,6 +297,16 @@ function placeIndicator(glide: boolean) {
   indLeft = left;
 }
 
+/** Desplaza la tira solo en horizontal para que se vea la pestaña (scrollIntoView también la movía
+ *  en vertical unos píxeles, y los nombres de todas daban un pequeño bote). */
+function revealTab(el: HTMLElement | undefined) {
+  if (!el) return;
+  tabsEl.scrollTop = 0;
+  const l = el.offsetLeft, r = l + el.offsetWidth;
+  if (l < tabsEl.scrollLeft) tabsEl.scrollTo({ left: l - 8, behavior: reduced.matches ? "auto" : "smooth" });
+  else if (r > tabsEl.scrollLeft + tabsEl.clientWidth) tabsEl.scrollTo({ left: r - tabsEl.clientWidth + 40, behavior: reduced.matches ? "auto" : "smooth" });
+}
+
 function renderTabs() {
   const seen = new Set<string>();
   // Cada pestaña se coloca tras la anterior sin tocar las que se están cerrando: así ninguna salta
@@ -284,7 +322,7 @@ function renderTabs() {
   for (const [id, el] of tabEls) {
     if (!live.has(id)) { tabEls.delete(id); animateOut(el); }
   }
-  if (state.tabs.some((t) => !tabEls.has(t.id)) && frozen) thawWidths();
+  const adding = state.tabs.some((t) => !tabEls.has(t.id));
   for (const t of state.tabs) {
     seen.add(t.id);
     let el = tabEls.get(t.id);
@@ -296,9 +334,12 @@ function renderTabs() {
     prev = el;
     if (isNew && lastActive !== null) animateIn(el);
   }
+  // Una pestaña nueva siempre reajusta el ancho (aunque estuviera fijo tras cerrar otra).
+  if (adding) { frozen = false; fitTabs(); }
+  else if (!frozen) fitTabs();
   const changed = lastActive !== state.active;
   if (performance.now() >= tracking) placeIndicator(changed);
-  if (changed) tabEls.get(state.active ?? "")?.scrollIntoView({ inline: "nearest", block: "nearest" });
+  if (changed) revealTab(tabEls.get(state.active ?? ""));
   lastActive = state.active;
 }
 
