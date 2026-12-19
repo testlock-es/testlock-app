@@ -18,12 +18,10 @@ jobs:
         include:
           - os: windows-latest
             target: x86_64-pc-windows-msvc
-          # De momento solo Windows, para probar más rápido. Para volver a sacar macOS y Linux,
-          # quitar el comentario de estas líneas.
-          # - os: macos-latest
-          #   target: universal-apple-darwin
-          # - os: ubuntu-24.04
-          #   target: x86_64-unknown-linux-gnu
+          - os: macos-latest
+            target: universal-apple-darwin
+          - os: ubuntu-24.04
+            target: x86_64-unknown-linux-gnu
     runs-on: ${{ matrix.os }}
     env:
       # Clave pública Ed25519 compilada en el agente (variable del repositorio, no es secreta).
