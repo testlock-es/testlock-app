@@ -98,12 +98,13 @@ export function Join({ onJoined, update, version }: { onJoined: (st: AgentStatus
             <Icon name="arrow" />
           </button>
         </div>
-        <p className="join-foot">{version ? `TestLock ${version} · ` : ""}testlock.es</p>
+        <p className="join-foot"><span className={`join-version${version ? " on" : ""}`}>TestLock {version ?? "0.0.0"} · </span>testlock.es</p>
       </aside>
 
       <section className="join-main">
-        {update && <UpdateNote update={update} />}
         <div className="join-form enter-2">
+          {/* La actualización aparece encima del formulario sin empujarlo (llega unos segundos después). */}
+          {update && <div className="update-slot"><UpdateNote update={update} /></div>}
           <p className="eyebrow">Antes de empezar</p>
           <h1>Entra al examen</h1>
           <p className="lead">Escribe tu nombre y el código que te ha dado tu profesor.</p>

@@ -25,6 +25,7 @@ fn main() {
         "browser_reveal",
         "browser_background",
         "open_test_browser",
+        "app_ready",
     ])))
     .expect("tauri build");
 }

@@ -27,6 +27,7 @@
     "allow-save-text-file",
     "allow-open-exam-browser",
     "allow-open-test-browser",
+    "allow-app-ready",
     "allow-close-exam-browser",
     "allow-reload-exam-browser",
     "allow-system-user",

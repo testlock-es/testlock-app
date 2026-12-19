@@ -295,7 +295,9 @@ fn count_desktops() -> Option<usize> {
 // ---------------------------------------------------------------------------------------------
 
 /// La ventana principal sale con la proporción de la pantalla del equipo, sin ocuparla entera.
-/// Se crea oculta (tauri.conf.json) y se muestra ya con su tamaño, para que no dé un salto.
+/// Se crea oculta (tauri.conf.json) y la muestra la interfaz (`app_ready`) cuando ya tiene pintada la
+/// primera pantalla con sus fuentes: así no se ve el blanco inicial ni la carga a trozos. Por si la
+/// interfaz fallara, se muestra igualmente a los 4 s.
 fn size_main_window(app: &tauri::App) {
     let Some(win) = app.get_webview_window("main") else { return };
     let monitor = win.current_monitor().ok().flatten().or_else(|| win.primary_monitor().ok().flatten());
@@ -314,8 +316,26 @@ fn size_main_window(app: &tauri::App) {
             let _ = win.center();
         }
     }
-    let _ = win.show();
-    let _ = win.set_focus();
+    let late = app.handle().clone();
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(Duration::from_secs(4)).await;
+        show_main(&late);
+    });
+}
+
+fn show_main(app: &AppHandle) {
+    if let Some(win) = app.get_webview_window("main") {
+        if !win.is_visible().unwrap_or(true) {
+            let _ = win.show();
+            let _ = win.set_focus();
+        }
+    }
+}
+
+/// La interfaz ya ha pintado su primera pantalla: se enseña la ventana.
+#[tauri::command]
+fn app_ready(app: AppHandle) {
+    show_main(&app);
 }
 
 const LATEST_JSON: &str = "https://github.com/testlock-es/testlock-app/releases/latest/download/latest.json";
@@ -369,6 +389,7 @@ pub fn run() {
             browser::browser_action,
             browser::browser_reveal,
             open_test_browser,
+            app_ready,
             browser::browser_background,
             latest_version,
         ])

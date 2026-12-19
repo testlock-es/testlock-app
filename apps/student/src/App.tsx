@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
 import { agent, type AgentStatus, errorText } from "./lib/agent";
 import { Join } from "./screens/Join";
 import { Exam } from "./screens/Exam";
@@ -54,6 +55,23 @@ export default function App() {
   else if (status.state === "active") view = "exam";
   else if (status.state === "finished" && dismissedFinished !== finishedKey(status)) view = "finished";
   else view = "join";
+
+  // La ventana se enseña cuando ya hay algo bonito que ver: la primera pantalla real (o, si el agente
+  // tarda, el esqueleto) con las fuentes cargadas. Así no se ve la carga a trozos.
+  const shown = useRef(false);
+  useEffect(() => {
+    if (shown.current) return;
+    const reveal = () => {
+      if (shown.current) return;
+      shown.current = true;
+      void document.fonts.ready.then(() => requestAnimationFrame(() => requestAnimationFrame(() => {
+        document.documentElement.classList.add("app-shown");
+        void invoke("app_ready").catch(() => {});
+      })));
+    };
+    if (view !== "loading") reveal();
+    else { const t = setTimeout(reveal, 1200); return () => clearTimeout(t); }
+  }, [view]);
 
   // Actualizaciones: se buscan al abrir la app y cada pocas horas, solo fuera del examen.
   const idle = view === "join";
