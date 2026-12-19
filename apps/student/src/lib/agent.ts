@@ -69,6 +69,8 @@ export const agent = {
   log: () => invoke<Record<string, unknown>>("agent_log"),
   finish: () => invoke<AgentStatus>("agent_finish"),
   openBrowser: () => invoke<void>("open_exam_browser"),
+  /** SOLO PARA PRUEBAS: el navegador del examen sin examen (se quitará en la versión definitiva). */
+  openTestBrowser: () => invoke<void>("open_test_browser"),
   reloadBrowser: () => invoke<void>("reload_exam_browser"),
   saveText: (path: string, content: string) => invoke<void>("save_text_file", { path, content }),
   systemUser: () => invoke<{ user: string | null; home: string }>("system_user"),

@@ -194,7 +194,36 @@ function animateIn(el: HTMLElement) {
   track(240);
 }
 
+// Al cerrar una pestaña, las demás conservan su ancho mientras el ratón siga sobre las pestañas
+// (como en Chrome): la cerrada se pliega, las de su izquierda no se mueven nada y las de su derecha
+// se deslizan a ocupar su hueco. Al salir el ratón, todas recuperan su ancho con suavidad.
+let frozen = false;
+let thawTimer: ReturnType<typeof setTimeout> | undefined;
+function freezeWidths() {
+  clearTimeout(thawTimer);
+  for (const t of tabEls.values()) {
+    if (t.classList.contains("leaving")) continue;
+    const w = t.getBoundingClientRect().width;
+    t.style.flex = `0 0 ${w}px`;
+    t.style.minWidth = "0px";
+  }
+  frozen = true;
+  if (!tabsEl.matches(":hover")) thawTimer = setTimeout(thawWidths, 900);
+}
+function thawWidths() {
+  if (!frozen) return;
+  frozen = false;
+  const els = [...tabEls.values()];
+  // De su ancho fijo al de siempre, con transición (la barra de la activa los sigue).
+  els.forEach((t) => { t.style.transition = "flex-basis 220ms cubic-bezier(0.23, 1, 0.32, 1), color 120ms"; t.style.flex = ""; t.style.minWidth = ""; });
+  track(260);
+  setTimeout(() => els.forEach((t) => { t.style.transition = ""; }), 260);
+}
+tabsEl.addEventListener("pointerleave", () => { clearTimeout(thawTimer); thawTimer = setTimeout(thawWidths, 250); });
+tabsEl.addEventListener("pointerenter", () => clearTimeout(thawTimer));
+
 function animateOut(el: HTMLElement) {
+  freezeWidths();
   el.classList.add("leaving");
   el.removeAttribute("role");
   const w = el.getBoundingClientRect().width;
@@ -242,17 +271,30 @@ function placeIndicator(glide: boolean) {
 
 function renderTabs() {
   const seen = new Set<string>();
+  // Cada pestaña se coloca tras la anterior sin tocar las que se están cerrando: así ninguna salta
+  // de sitio mientras otra se pliega.
+  let prev: Element = ind;
+  const nextLive = (from: Element) => {
+    let n = from.nextElementSibling;
+    while (n && n.classList.contains("leaving")) n = n.nextElementSibling;
+    return n;
+  };
+  // Las que se van se marcan antes de colocar el resto, para que nadie se cuele delante de ellas.
+  const live = new Set(state.tabs.map((t) => t.id));
+  for (const [id, el] of tabEls) {
+    if (!live.has(id)) { tabEls.delete(id); animateOut(el); }
+  }
+  if (state.tabs.some((t) => !tabEls.has(t.id)) && frozen) thawWidths();
   for (const t of state.tabs) {
     seen.add(t.id);
     let el = tabEls.get(t.id);
     const isNew = !el;
     if (!el) { el = makeTab(t); tabEls.set(t.id, el); }
     updateTab(el, t, t.id === state.active);
-    tabsEl.insertBefore(el, addBtn);
+    const at = nextLive(prev);
+    if (at !== el) tabsEl.insertBefore(el, at ?? addBtn);
+    prev = el;
     if (isNew && lastActive !== null) animateIn(el);
-  }
-  for (const [id, el] of tabEls) {
-    if (!seen.has(id)) { tabEls.delete(id); animateOut(el); }
   }
   const changed = lastActive !== state.active;
   if (performance.now() >= tracking) placeIndicator(changed);

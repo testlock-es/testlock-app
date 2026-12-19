@@ -1,5 +1,6 @@
 // Instrucciones para el alumno: qué hacer antes, durante y al terminar, y qué permite este examen.
 // Sin configuración (pantalla de entrada) explica el funcionamiento general.
+import { createPortal } from "react-dom";
 import { useEffect, useRef, type ReactNode } from "react";
 import type { ExamConfig } from "../lib/agent";
 import { Icon } from "./ui";
@@ -122,7 +123,7 @@ export function GuideDialog({
   if (!open) return null;
   const paper = config?.mode === "paper";
 
-  return (
+  return createPortal(
     <div className="sheet-backdrop" onClick={onClose}>
       <div ref={sheetRef} tabIndex={-1} className="sheet" role="dialog" aria-modal="true" aria-labelledby="guide-title" onClick={(e) => e.stopPropagation()}>
         <header className="sheet-head">
@@ -180,6 +181,7 @@ export function GuideDialog({
           </button>
         </footer>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

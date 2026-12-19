@@ -158,6 +158,7 @@ export async function invoke<T>(cmd: string, args: Record<string, unknown> = {})
     case "agent_inventory": return files as T;
     case "plugin:app|version": return "0.2.0" as T;
     case "latest_version": return null as T;
+    case "open_test_browser": window.open("/browser.html", "_blank"); return null as T;
     case "agent_device": return { fingerprint: "demo", os: "windows", agent_version: "0.1.0", info: {} } as T;
     default: return {} as T;
   }

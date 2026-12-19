@@ -139,6 +139,11 @@ export function Join({ onJoined, update, version }: { onJoined: (st: AgentStatus
               {step ?? "Entrar al examen"}
             </Button>
           </form>
+          {/* SOLO PARA PRUEBAS: quitar este botón antes de la versión definitiva. */}
+          <button type="button" className="test-browser" onClick={() => agent.openTestBrowser().catch((e) => setError(String(e)))}>
+            <span className="test-badge">Pruebas</span>
+            Abrir el navegador del examen sin examen
+          </button>
         </div>
       </section>
     </div>

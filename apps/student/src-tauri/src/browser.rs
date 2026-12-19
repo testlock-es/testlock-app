@@ -102,7 +102,32 @@ const SEARCH_SITES: &[(&str, &str)] = &[
     ("YouTube", "https://www.youtube.com/results?search_query={q}"),
 ];
 
-/// Accesos directos de la página de inicio: la del examen y una por cada dominio permitido.
+/// Dominios que se permiten solo para que otra web funcione (inicio de sesión, archivos estáticos,
+/// la UPV en general): nadie los abre a propósito, así que no salen como accesos directos. Si se
+/// permite Gemini o Gmail, el alumno ve Gemini o Gmail, no accounts.google.com.
+const HELPER_DOMAINS: &[&str] = &[
+    "*.upv.es",
+    "gstatic.com",
+    "accounts.google.com",
+    "apis.google.com",
+    "ogs.google.com",
+    "*.clients6.google.com",
+    "fonts.googleapis.com",
+    "googleusercontent.com",
+    "login.microsoftonline.com",
+    "aadcdn.msauth.net",
+    "aadcdn.msftauth.net",
+    "res.cdn.office.net",
+    "*.officeapps.live.com",
+];
+
+fn is_helper(domain: &str) -> bool {
+    let d = domain.trim().to_ascii_lowercase();
+    HELPER_DOMAINS.iter().any(|h| *h == d)
+}
+
+/// Accesos directos de la página de inicio: la del examen y una por cada web permitida que el
+/// alumno abriría por sí misma (sin los dominios auxiliares).
 fn shortcuts(cfg: &ExamConfig) -> Vec<Shortcut> {
     let mut out: Vec<Shortcut> = Vec::new();
     let mut push = |url: String| {
@@ -118,7 +143,7 @@ fn shortcuts(cfg: &ExamConfig) -> Vec<Shortcut> {
     if n.allow_ai {
         domains.extend(n.ai_domains.iter());
     }
-    for d in domains {
+    for d in domains.into_iter().filter(|d| !is_helper(d)) {
         let base = d.trim().trim_start_matches("*.").trim_start_matches('.').to_ascii_lowercase();
         if !base.contains('.') {
             continue;
@@ -142,8 +167,15 @@ fn shared(app: &AppHandle) -> Arc<Shared> {
     app.state::<Arc<Shared>>().inner().clone()
 }
 
+/// Las normas que manda: las del examen; sin examen, las de prueba si se abrió el navegador de prueba.
+fn current(app: &AppHandle) -> Option<ExamConfig> {
+    let s = shared(app);
+    let exam = s.config.lock().unwrap().clone();
+    exam.or_else(|| s.browser_test.lock().unwrap().clone())
+}
+
 fn config(app: &AppHandle) -> Result<ExamConfig, String> {
-    shared(app).config.lock().unwrap().clone().ok_or_else(|| "No hay ningún examen activo".to_string())
+    current(app).ok_or_else(|| "No hay ningún examen activo".to_string())
 }
 
 fn logical_size(w: &Window) -> (f64, f64) {
@@ -153,7 +185,7 @@ fn logical_size(w: &Window) -> (f64, f64) {
 
 fn state(app: &AppHandle) -> State {
     let s = shared(app);
-    let cfg = s.config.lock().unwrap().clone();
+    let cfg = current(app);
     let t = s.tabs.lock().unwrap();
     State {
         tabs: t.list.clone(),
@@ -285,6 +317,44 @@ fn update_tab(app: &AppHandle, id: &str, f: impl FnOnce(&mut Tab)) {
     emit_state(app);
 }
 
+/// SOLO PARA PRUEBAS: abre el navegador con unas normas de ejemplo, sin examen ni cortafuegos.
+/// Permite PoliformaT, la documentación de Python, Wikipedia, MDN, GitHub, Gmail y Gemini (con sus
+/// dominios auxiliares de Google, que no deben salir como accesos), y bloquea el resto.
+pub async fn open_test(app: &AppHandle) -> Result<(), String> {
+    if shared(app).config.lock().unwrap().is_some() {
+        return open(app, None).await;
+    }
+    let mut cfg: ExamConfig = serde_json::from_value(json!({
+        "schema": 1, "exam_id": "prueba-navegador", "version": 1, "issued_at": "2000-01-01T00:00:00Z",
+        "title": "Prueba del navegador", "mode": "poliformat",
+        "starts_at": "2000-01-01T00:00:00Z", "ends_at": "2000-01-01T00:00:00Z",
+        "late_join_minutes": 15, "heartbeat_seconds": 10,
+        "network": {
+            "allowed_domains": ["poliformat.upv.es", "*.upv.es", "docs.python.org", "es.wikipedia.org", "developer.mozilla.org", "github.com", "mail.google.com",
+                                "gstatic.com", "accounts.google.com", "apis.google.com", "ogs.google.com", "*.clients6.google.com", "fonts.googleapis.com", "googleusercontent.com"],
+            "blocked_domains": [], "infrastructure_domains": [], "allow_ai": false,
+            "ai_domains": ["chatgpt.com", "claude.ai", "gemini.google.com"], "allowed_ai_domains": ["gemini.google.com"]
+        },
+        "apps": { "mode": "denylist", "allowed": [], "forbidden": [], "kill_forbidden": false },
+        "files": { "enforce": false, "exam_folder_name": "TestLock Examen" },
+        "browser": { "kiosk": false, "start_url": "https://poliformat.upv.es/portal", "allow_clipboard": true, "allow_downloads": false,
+                     "submission": { "url_patterns": [], "file_inputs": "input[type=file]", "submit_buttons": [] } },
+        "detection": { "vm": "alert", "multi_monitor": "alert", "apple_intelligence": "alert" },
+        "thresholds": { "focus_changes_per_5min": 20 }
+    }))
+    .map_err(|e| format!("Normas de prueba no válidas: {e}"))?;
+    // De ahora a dentro de dos horas (sin depender de otra biblioteca de fechas).
+    let since_2000 = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.saturating_sub(Duration::from_secs(946_684_800)))
+        .unwrap_or_default();
+    cfg.issued_at = cfg.issued_at + since_2000;
+    cfg.starts_at = cfg.issued_at;
+    cfg.ends_at = cfg.issued_at + Duration::from_secs(2 * 3600);
+    *shared(app).browser_test.lock().unwrap() = Some(cfg);
+    open(app, None).await
+}
+
 /// Abre la ventana del navegador (o la trae delante si ya está abierta).
 pub async fn open(app: &AppHandle, folder: Option<PathBuf>) -> Result<(), String> {
     if let Some(w) = app.get_window(WINDOW) {
@@ -323,6 +393,7 @@ pub async fn open(app: &AppHandle, folder: Option<PathBuf>) -> Result<(), String
         }
         WindowEvent::Destroyed => {
             *shared(&ev_app).tabs.lock().unwrap() = Tabs::default();
+            *shared(&ev_app).browser_test.lock().unwrap() = None;
         }
         WindowEvent::Focused(focused) => on_focus(ev_app.clone(), *focused),
         _ => {}
@@ -403,7 +474,7 @@ fn spawn_view(app: &AppHandle, id: &str, parsed: url::Url) -> Result<(), String>
     let builder = WebviewBuilder::new(&id, WebviewUrl::External(parsed.clone()))
         .initialization_script(&inject_script(&cfg))
         .on_navigation(move |url| {
-            let cfg = shared(&nav_app).config.lock().unwrap().clone();
+            let cfg = current(&nav_app);
             let ok = cfg.as_ref().map(|c| allowed(c, url)).unwrap_or(false);
             let href = url.to_string();
             let kind = if ok { "url_visit" } else { "url_blocked" };
@@ -858,6 +929,16 @@ fn hook_keys(_app: &AppHandle, _view: &tauri::Webview) {}
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn helper_domains_are_not_shortcuts() {
+        assert!(is_helper("accounts.google.com"));
+        assert!(is_helper("*.upv.es"));
+        assert!(is_helper(" GSTATIC.com "));
+        assert!(!is_helper("gemini.google.com"));
+        assert!(!is_helper("mail.google.com"));
+        assert!(!is_helper("poliformat.upv.es"));
+    }
 
     #[test]
     fn shortcuts_map_like_a_browser() {

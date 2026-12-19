@@ -64,6 +64,8 @@ pub(crate) struct Shared {
     left: Mutex<bool>,
     /// Pestañas del navegador del examen.
     tabs: Mutex<browser::Tabs>,
+    /// Normas de prueba del navegador (botón de pruebas de la pantalla de inicio), sin examen.
+    browser_test: Mutex<Option<ExamConfig>>,
 }
 
 fn remember_config(app: &AppHandle, status: &Value) {
@@ -195,6 +197,13 @@ async fn open_exam_browser(app: AppHandle) -> Result<(), String> {
 #[tauri::command]
 fn reload_exam_browser(app: AppHandle) -> Result<(), String> {
     browser::reload_home(&app)
+}
+
+/// SOLO PARA PRUEBAS: abre el navegador del examen sin examen, con unas normas de ejemplo.
+/// Se quitará (con su botón) antes de la versión definitiva.
+#[tauri::command]
+async fn open_test_browser(app: AppHandle) -> Result<(), String> {
+    browser::open_test(&app).await
 }
 
 #[tauri::command]
@@ -359,6 +368,7 @@ pub fn run() {
             browser::browser_go,
             browser::browser_action,
             browser::browser_reveal,
+            open_test_browser,
             browser::browser_background,
             latest_version,
         ])

@@ -1,3 +1,4 @@
+import { createPortal } from "react-dom";
 import { useEffect, useRef } from "react";
 import { HoldButton } from "./motion";
 
@@ -31,7 +32,7 @@ export function ConfirmDialog({
     return () => window.removeEventListener("keydown", onKey);
   }, [open, onAnswer]);
   if (!open) return null;
-  return (
+  return createPortal(
     <div className="sheet-backdrop" onClick={() => onAnswer(false)}>
       <div className="sheet confirm" role="alertdialog" aria-modal="true" aria-labelledby="confirm-title" onClick={(e) => e.stopPropagation()}>
         <div className="confirm-body">
@@ -47,6 +48,7 @@ export function ConfirmDialog({
           )}
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
