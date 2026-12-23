@@ -81,8 +81,8 @@ svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; 
 .bar-tab-icon { position: relative; flex: none; display: grid; place-items: center; }
 .bar-tab-icon.loading .fav { animation: breathe 1.1s ease-in-out infinite; }
 .bar-tab-title { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.bar-close { width: 22px; height: 22px; border: 0; border-radius: 6px; background: transparent; color: inherit; cursor: pointer; flex: none; display: grid; place-items: center; opacity: 0.6; transition: opacity 120ms, background-color 120ms, transform 120ms var(--ease-out); }
-.bar-close svg { width: 14px; height: 14px; }
+.bar-close { width: 22px; height: 22px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: inherit; cursor: pointer; flex: none; display: grid; place-items: center; opacity: 0.6; transition: opacity 120ms, background-color 120ms, transform 120ms var(--ease-out); }
+.bar-close svg { display: block; width: 14px; height: 14px; }
 .bar-close:hover { background: var(--surface-2); opacity: 1; }
 .bar-close:active { transform: scale(0.9); }
 .bar-add { position: relative; z-index: 1; flex: none; width: 30px; height: 30px; margin: 0 0 2px 4px; border: 0; border-radius: 8px; background: transparent; color: var(--muted); cursor: pointer; display: grid; place-items: center; transition: background-color 120ms, color 120ms, transform 140ms var(--ease-out); }
@@ -142,7 +142,7 @@ svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; 
 
 /* Inicio: buscador grande, y debajo las webs permitidas como iconos, sin tarjetas ni marcos */
 .home { display: flex; flex-direction: column; overflow-y: auto; user-select: none; scrollbar-width: thin; }
-.home-inner { width: min(680px, 100% - 48px); margin: 0 auto; padding: clamp(36px, 16vh, 150px) 0 40px; flex: 1; }
+.home-inner { width: min(680px, 100% - 48px); margin: 0 auto; padding: clamp(32px, 15vh, 150px) 0 24px; flex: 1; }
 .home-title { margin: 0 0 14px; text-align: center; font-size: 13px; font-weight: 500; color: var(--faint); letter-spacing: 0.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .home-search {
   position: relative; display: flex; align-items: center; gap: 12px; height: 52px; padding: 0 14px 0 20px; border-radius: 26px;
@@ -240,7 +240,10 @@ kbd { display: inline-block; min-width: 18px; margin-right: 3px; padding: 1px 5p
   background:
     radial-gradient(120% 70% at 50% -10%, color-mix(in srgb, var(--accent) 9%, transparent), transparent 60%),
     radial-gradient(60% 50% at 100% 100%, color-mix(in srgb, var(--accent) 6%, transparent), transparent 70%); }
-.home-mark { position: absolute; z-index: -1; right: -140px; bottom: -200px; width: min(820px, 64vw); height: auto; pointer-events: none; opacity: 0.1; color: var(--accent); }
+/* El candado asoma por la esquina recortado por esta capa: así no alarga la página ni la hace
+   desplazable. */
+.home-art { position: absolute; inset: 0; z-index: -1; overflow: hidden; pointer-events: none; }
+.home-mark { position: absolute; right: -140px; bottom: -200px; width: min(820px, 64vw); height: auto; pointer-events: none; opacity: 0.1; color: var(--accent); }
 .home-mark path { fill: none; stroke: currentColor; stroke-width: 48; stroke-linecap: round; }
 .home-mark rect { fill: currentColor; stroke: none; }
 :root[data-theme="dark"] .home-mark { opacity: 0.075; }

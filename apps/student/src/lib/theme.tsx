@@ -22,6 +22,17 @@ function visible(t: Theme): "light" | "dark" {
   return matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
 }
 
+/** Color de fondo de un tema (para la onda donde no hay View Transitions). */
+function background(mode: "light" | "dark"): string {
+  const root = document.documentElement;
+  const before = root.dataset.theme;
+  root.dataset.theme = mode;
+  const bg = getComputedStyle(root).getPropertyValue("--bg").trim();
+  if (before) root.dataset.theme = before;
+  else delete root.dataset.theme;
+  return bg || (mode === "dark" ? "#0d1014" : "#f6f7f9");
+}
+
 /** Llamar antes de pintar para no ver un destello del otro tema. */
 export function applyStoredTheme() {
   apply(stored());
@@ -53,7 +64,7 @@ export function ThemeToggle({ className = "" }: { className?: string }) {
   const pick = (t: Theme, from: Element) => {
     if (t === theme) return;
     if (visible(t) === visible(theme)) { setTheme(t); return; }
-    paintTheme(from, () => { apply(t); flushSync(() => setTheme(t)); });
+    paintTheme(from, () => { apply(t); flushSync(() => setTheme(t)); }, background(visible(t)));
   };
   return (
     <div className={`theme-toggle ${className}`} role="radiogroup" aria-label="Tema" style={{ "--i": ORDER.indexOf(theme) } as CSSProperties}>

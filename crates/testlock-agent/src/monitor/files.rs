@@ -191,8 +191,12 @@ impl FileMonitor {
     #[cfg(target_os = "macos")]
     fn scan(&mut self) -> Vec<(String, Option<String>)> {
         let Some(user) = self.student_user.clone() else { return vec![] };
-        let Ok(text) = crate::firewall::run("lsof", &["-nP", "-w", "-u", &user, "-Fcn", "-a", "-d", "^txt,^mem,^cwd,^rtd"], None)
-        else {
+        // -b: sin llamadas que puedan quedarse colgadas (discos de red, iCloud…); y nunca más de 5 s.
+        let Ok(text) = crate::firewall::run_timeout(
+            "lsof",
+            &["-b", "-nP", "-w", "-u", &user, "-Fcn", "-a", "-d", "^txt,^mem,^cwd,^rtd"],
+            std::time::Duration::from_secs(5),
+        ) else {
             return vec![];
         };
         let mut out = Vec::new();

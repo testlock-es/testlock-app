@@ -31,7 +31,7 @@ fn run_service() -> anyhow::Result<()> {
     let tx = std::sync::Mutex::new(Some(tx));
     let handler = move |control| match control {
         ServiceControl::Stop | ServiceControl::Shutdown => {
-            if let Some(t) = tx.lock().unwrap().take() {
+            if let Some(t) = tx.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take() {
                 let _ = t.send(());
             }
             ServiceControlHandlerResult::NoError

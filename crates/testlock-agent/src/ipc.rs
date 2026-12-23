@@ -68,18 +68,36 @@ struct FinishReq {
     reason: Option<String>,
 }
 
-/// Bucle bloqueante del servidor IPC (se lanza en su propio hilo).
+/// Bucle bloqueante del servidor IPC (se lanza en su propio hilo). Cada petición va en su propio
+/// hilo: una lenta (inventario, justificante…) no deja a la interfaz sin respuesta, y un fallo al
+/// atender una petición no tumba el servidor (la interfaz diría que el servicio no está en marcha).
 pub fn serve(agent: Arc<Agent>, rt: tokio::runtime::Handle, info: IpcInfo) -> anyhow::Result<()> {
     let server = Server::http(("127.0.0.1", info.port)).map_err(|e| anyhow::anyhow!("IPC: {e}"))?;
     tracing::info!("IPC escuchando en 127.0.0.1:{}", info.port);
-    for mut req in server.incoming_requests() {
+    let token = Arc::new(info.token);
+    for req in server.incoming_requests() {
+        let agent = agent.clone();
+        let rt = rt.clone();
+        let token = token.clone();
+        std::thread::spawn(move || {
+            let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| handle(req, &agent, &rt, &token)));
+            if r.is_err() {
+                tracing::error!("IPC: fallo al atender una petición");
+            }
+        });
+    }
+    Ok(())
+}
+
+fn handle(mut req: Request, agent: &Arc<Agent>, rt: &tokio::runtime::Handle, token: &str) {
+    {
         let authorized = req
             .headers()
             .iter()
-            .any(|h| h.field.equiv("X-TestLock-Token") && h.value.as_str() == info.token);
+            .any(|h| h.field.equiv("X-TestLock-Token") && h.value.as_str() == token);
         if !authorized {
             let _ = req.respond(error(401, "token no válido"));
-            continue;
+            return;
         }
         let url = req.url().split('?').next().unwrap_or("").to_string();
         let method = req.method().clone();
@@ -125,5 +143,4 @@ pub fn serve(agent: Arc<Agent>, rt: tokio::runtime::Handle, info: IpcInfo) -> an
         };
         let _ = req.respond(resp);
     }
-    Ok(())
 }

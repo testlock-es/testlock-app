@@ -43,7 +43,8 @@ pub type BlockedSink = Arc<dyn Fn(String, HostVerdict) + Send + Sync>;
 pub struct DnsProxy {
     pub config: Arc<RwLock<Option<ExamConfig>>>,
     pub firewall: Arc<dyn Firewall>,
-    pub upstream: Vec<IpAddr>,
+    /// Servidores DNS reales (el agente los vuelve a leer al activar el bloqueo).
+    pub upstream: Arc<RwLock<Vec<IpAddr>>>,
     pub on_blocked: BlockedSink,
     /// Evita inundar el registro: un aviso por dominio cada 10 min.
     last_report: Mutex<HashMap<String, Instant>>,
@@ -53,7 +54,7 @@ impl DnsProxy {
     pub fn new(
         config: Arc<RwLock<Option<ExamConfig>>>,
         firewall: Arc<dyn Firewall>,
-        upstream: Vec<IpAddr>,
+        upstream: Arc<RwLock<Vec<IpAddr>>>,
         on_blocked: BlockedSink,
     ) -> Arc<Self> {
         Arc::new(Self { config, firewall, upstream, on_blocked, last_report: Mutex::new(HashMap::new()) })
@@ -111,7 +112,7 @@ impl DnsProxy {
     pub async fn handle(&self, query: &[u8]) -> Option<Vec<u8>> {
         let msg = Message::from_vec(query).ok()?;
         let name = msg.queries().first()?.name().to_ascii();
-        let decision = match self.config.read().unwrap().as_ref() {
+        let decision = match self.config.read().unwrap_or_else(std::sync::PoisonError::into_inner).as_ref() {
             Some(cfg) => decide(cfg, &name),
             // Sin examen activo el cortafuegos no está puesto: reenviar.
             None => Decision::Forward,
@@ -131,8 +132,13 @@ impl DnsProxy {
                         }
                     }
                     if !ips.is_empty() {
+                        // Antes de responder: si no, la primera conexión choca con el cortafuegos y
+                        // el navegador espera a reintentar. Fuera de los hilos de tokio (pfctl, nft…
+                        // son procesos externos y bloquearían el resto de consultas).
                         // Margen: algunas apps reutilizan la IP más allá del TTL.
-                        let _ = self.firewall.allow(&ips, Duration::from_secs(ttl as u64 + 600));
+                        let fw = self.firewall.clone();
+                        let ttl = Duration::from_secs(ttl as u64 + 600);
+                        let _ = tokio::task::spawn_blocking(move || fw.allow(&ips, ttl)).await;
                     }
                 }
                 Some(resp)
@@ -155,7 +161,7 @@ impl DnsProxy {
     }
 
     fn should_report(&self, name: &str) -> bool {
-        let mut map = self.last_report.lock().unwrap();
+        let mut map = self.last_report.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let now = Instant::now();
         match map.get(name) {
             Some(t) if now.duration_since(*t) < Duration::from_secs(600) => false,
@@ -166,29 +172,63 @@ impl DnsProxy {
         }
     }
 
-    /// Pregunta a todos los servidores DNS a la vez y se queda con la primera respuesta. Antes se
-    /// probaban de uno en uno con 3 s de espera: si el primero era de un adaptador desconectado (VPN,
-    /// máquina virtual…), cada web tardaba segundos en empezar a cargar.
+    /// Pregunta a todos los servidores DNS a la vez. Antes se probaban de uno en uno con 3 s de
+    /// espera: si el primero era de un adaptador desconectado (VPN, máquina virtual…), cada web
+    /// tardaba segundos en empezar a cargar.
+    /// - Gana la primera respuesta válida (NOERROR o NXDOMAIN): un servidor que contesta deprisa
+    ///   «REFUSED» o «SERVFAIL» (resolvedores de una VPN, de otra red…) ya no deja sin web al alumno.
+    /// - Si en 1,2 s nadie ha contestado bien (DNS de otra red, caído o filtrado), se pregunta
+    ///   también a los DNS públicos de reserva.
     async fn forward(&self, query: &[u8]) -> Option<Vec<u8>> {
-        let (tx, mut rx) = tokio::sync::mpsc::channel::<Vec<u8>>(1);
-        for server in self.upstream.clone() {
-            let tx = tx.clone();
-            let q = query.to_vec();
-            tokio::spawn(async move {
-                let bind: SocketAddr = if server.is_ipv4() { "0.0.0.0:0".parse().unwrap() } else { "[::]:0".parse().unwrap() };
-                let Ok(sock) = UdpSocket::bind(bind).await else { return };
-                if sock.send_to(&q, SocketAddr::new(server, 53)).await.is_err() {
-                    return;
+        let upstream = self.upstream.read().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
+        let (tx, mut rx) = tokio::sync::mpsc::channel::<Vec<u8>>(16);
+        let ask = |servers: Vec<IpAddr>| {
+            for server in servers {
+                let tx = tx.clone();
+                let q = query.to_vec();
+                tokio::spawn(async move {
+                    let bind: SocketAddr = if server.is_ipv4() { "0.0.0.0:0".parse().unwrap() } else { "[::]:0".parse().unwrap() };
+                    let Ok(sock) = UdpSocket::bind(bind).await else { return };
+                    if sock.send_to(&q, SocketAddr::new(server, 53)).await.is_err() {
+                        return;
+                    }
+                    let mut buf = vec![0u8; 4096];
+                    if let Ok(Ok((n, _))) = tokio::time::timeout(Duration::from_secs(3), sock.recv_from(&mut buf)).await {
+                        buf.truncate(n);
+                        let _ = tx.send(buf).await;
+                    }
+                });
+            }
+        };
+        let fallback: Vec<IpAddr> = crate::firewall::fallback_dns().into_iter().filter(|f| !upstream.contains(f)).collect();
+        ask(upstream);
+        let mut second = Some(fallback);
+        let mut poor: Option<Vec<u8>> = None;
+        let deadline = tokio::time::Instant::now() + Duration::from_millis(3500);
+        let retry_at = tokio::time::Instant::now() + Duration::from_millis(1200);
+        loop {
+            let wait = if second.is_some() { retry_at } else { deadline };
+            match tokio::time::timeout_at(wait, rx.recv()).await {
+                Ok(Some(resp)) => {
+                    let good = Message::from_vec(&resp)
+                        .map(|m| matches!(m.response_code(), ResponseCode::NoError | ResponseCode::NXDomain))
+                        .unwrap_or(false);
+                    if good {
+                        return Some(resp);
+                    }
+                    poor.get_or_insert(resp);
                 }
-                let mut buf = vec![0u8; 4096];
-                if let Ok(Ok((n, _))) = tokio::time::timeout(Duration::from_secs(3), sock.recv_from(&mut buf)).await {
-                    buf.truncate(n);
-                    let _ = tx.try_send(buf);
-                }
-            });
+                Ok(None) => {}
+                Err(_) => match second.take() {
+                    Some(f) if !f.is_empty() => ask(f),
+                    Some(_) => {}
+                    None => return poor,
+                },
+            }
+            if tokio::time::Instant::now() >= deadline {
+                return poor;
+            }
         }
-        drop(tx);
-        tokio::time::timeout(Duration::from_secs(3), rx.recv()).await.ok().flatten()
     }
 }
 
@@ -220,8 +260,8 @@ mod tests {
         let proxy = DnsProxy::new(
             Arc::new(RwLock::new(Some(cfg()))),
             Arc::new(NoopFirewall),
-            vec![],
-            Arc::new(move |name, v| s2.lock().unwrap().push((name, v))),
+            Arc::new(RwLock::new(vec![])),
+            Arc::new(move |name, v| s2.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push((name, v))),
         );
         let mut q = Message::new();
         q.set_id(42).set_recursion_desired(true);
@@ -232,7 +272,7 @@ mod tests {
         assert_eq!(r.response_code(), ResponseCode::NXDomain);
         // Segundo intento inmediato: no se repite el aviso
         proxy.handle(&q.to_vec().unwrap()).await.unwrap();
-        let seen = seen.lock().unwrap();
+        let seen = seen.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         assert_eq!(seen.len(), 1);
         assert_eq!(seen[0].0, "www.chatgpt.com");
         assert_eq!(seen[0].1, HostVerdict::Ai);

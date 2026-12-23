@@ -90,6 +90,41 @@ pub(crate) fn run(cmd: &str, args: &[&str], stdin: Option<&str>) -> anyhow::Resu
     Ok(String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
+/// Como `run`, pero mata el proceso si tarda más de `limit` (la salida se lee en otro hilo para que
+/// el proceso no se quede esperando a que alguien vacíe la tubería).
+#[allow(dead_code)]
+pub(crate) fn run_timeout(cmd: &str, args: &[&str], limit: Duration) -> anyhow::Result<String> {
+    use std::io::Read;
+    use std::process::{Command, Stdio};
+    let mut child = Command::new(cmd)
+        .args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|e| anyhow::anyhow!("no se pudo ejecutar {cmd}: {e}"))?;
+    let mut out = child.stdout.take().unwrap();
+    let reader = std::thread::spawn(move || {
+        let mut s = String::new();
+        let _ = out.read_to_string(&mut s);
+        s
+    });
+    let start = std::time::Instant::now();
+    loop {
+        if child.try_wait()?.is_some() {
+            break;
+        }
+        if start.elapsed() > limit {
+            let _ = child.kill();
+            let _ = child.wait();
+            anyhow::bail!("{cmd} ha tardado demasiado");
+        }
+        std::thread::sleep(Duration::from_millis(40));
+    }
+    // lsof devuelve 1 si algún archivo no se pudo leer: la salida sigue siendo válida.
+    Ok(reader.join().unwrap_or_default())
+}
+
 /// Guarda estado del cortafuegos en disco para poder restaurar el equipo aunque el agente se cierre de golpe.
 #[allow(dead_code)]
 pub(crate) fn save_state<T: serde::Serialize>(name: &str, value: &T) {

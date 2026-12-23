@@ -180,16 +180,16 @@ impl Firewall for WfpFirewall {
         for (guid, _) in &saved {
             Self::set_interface_dns(guid, "127.0.0.1");
         }
-        *self.saved_dns.lock().unwrap() = saved;
+        *self.saved_dns.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = saved;
         let _ = run("ipconfig", &["/flushdns"], None);
         let _ = run("ipconfig", &["/registerdns"], None);
         let engine = unsafe { Self::open()? };
-        *self.engine.lock().unwrap() = Some(engine);
+        *self.engine.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(engine);
         Ok(())
     }
 
     fn allow(&self, ips: &[IpAddr], _ttl: Duration) -> anyhow::Result<()> {
-        let mut guard = self.engine.lock().unwrap();
+        let mut guard = self.engine.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let Some(engine) = guard.as_mut() else { return Ok(()) };
         for ip in ips {
             if !engine.allowed.insert(*ip) {
@@ -228,13 +228,13 @@ impl Firewall for WfpFirewall {
     }
 
     fn release(&self) -> anyhow::Result<()> {
-        if let Some(engine) = self.engine.lock().unwrap().take() {
+        if let Some(engine) = self.engine.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take() {
             // Cerrar la sesión dinámica elimina todos sus filtros y la subcapa.
             unsafe {
                 FwpmEngineClose0(engine.handle);
             }
         }
-        let mut saved = std::mem::take(&mut *self.saved_dns.lock().unwrap());
+        let mut saved = std::mem::take(&mut *self.saved_dns.lock().unwrap_or_else(std::sync::PoisonError::into_inner));
         if let Some(disk) = super::take_state::<Vec<(String, String)>>("windows_dns") {
             if saved.is_empty() {
                 saved = disk;

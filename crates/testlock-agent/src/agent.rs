@@ -70,8 +70,7 @@ struct Runtime {
     online: bool,
     last_error: Option<String>,
     engaged: bool,
-    processes: Option<ProcessMonitor>,
-    files: Option<files::FileMonitor>,
+    exam_folder: Option<PathBuf>,
     net_baseline: Option<Vec<String>>,
 }
 
@@ -82,6 +81,13 @@ pub struct Agent {
     pub firewall: Arc<dyn Firewall>,
     keys: TrustedKeys,
     rt: Mutex<Runtime>,
+    /// Vigilancia de procesos y archivos, aparte de `rt`: su sondeo puede tardar (lsof, hashes) y
+    /// el estado que pide la interfaz no debe esperar por él.
+    processes: Mutex<Option<ProcessMonitor>>,
+    files: Mutex<Option<files::FileMonitor>>,
+    /// Servidores DNS reales que usa el proxy; se vuelven a leer al activar el bloqueo (la red
+    /// puede haber cambiado desde que arrancó el servicio).
+    pub upstream: Arc<RwLock<Vec<std::net::IpAddr>>>,
     wake: Notify,
 }
 
@@ -103,7 +109,12 @@ const SESSION_KEY: &str = "session";
 const END_GRACE: i64 = 2;
 
 impl Agent {
-    pub fn new(journal: Journal, firewall: Arc<dyn Firewall>, keys: TrustedKeys) -> Arc<Self> {
+    pub fn new(
+        journal: Journal,
+        firewall: Arc<dyn Firewall>,
+        keys: TrustedKeys,
+        upstream: Arc<RwLock<Vec<std::net::IpAddr>>>,
+    ) -> Arc<Self> {
         let session: Option<SessionMeta> = journal.get_meta(SESSION_KEY).ok().flatten();
         let agent = Arc::new(Self {
             journal: Mutex::new(journal),
@@ -112,6 +123,9 @@ impl Agent {
             firewall,
             keys,
             rt: Mutex::new(Runtime::default()),
+            processes: Mutex::new(None),
+            files: Mutex::new(None),
+            upstream,
             wake: Notify::new(),
         });
         agent.recover(session);
@@ -127,22 +141,27 @@ impl Agent {
         match meta.signed.verify(&self.keys) {
             Ok(cfg) if Utc::now() < cfg.effective_end(meta.extra_minutes) + chrono::Duration::minutes(END_GRACE) => {
                 tracing::info!("reanudando la sesión {}", meta.req.session_id);
-                *self.config.write().unwrap() = Some(cfg.clone());
-                *self.session.lock().unwrap() = Some(meta.clone());
+                *self.config.write().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(cfg.clone());
+                *self.session.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(meta.clone());
                 self.start_monitors(&meta.req, &cfg);
                 let _ = self.engage();
                 let _ = self.record("agent_warning", json!({ "message": "El agente se ha reiniciado y ha reanudado la sesión" }));
             }
             _ => {
-                *self.session.lock().unwrap() = Some(meta);
+                *self.session.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(meta);
                 let _ = self.finish_local("time");
             }
         }
     }
 
     fn engage(&self) -> anyhow::Result<()> {
+        // DNS real de ahora (antes de redirigirlo), salvo que solo queden los de reserva.
+        let fresh = self.firewall.upstream_dns();
+        if !fresh.is_empty() && fresh != crate::firewall::fallback_dns() {
+            *self.upstream.write().unwrap_or_else(std::sync::PoisonError::into_inner) = fresh;
+        }
         let r = self.firewall.engage();
-        let mut rt = self.rt.lock().unwrap();
+        let mut rt = self.rt.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         rt.engaged = r.is_ok();
         if let Err(e) = &r {
             rt.last_error = Some(format!("No se pudo activar el bloqueo de red: {e}"));
@@ -151,7 +170,7 @@ impl Agent {
     }
 
     pub fn record(&self, kind: &str, payload: serde_json::Value) -> anyhow::Result<WireEvent> {
-        let ev = self.journal.lock().unwrap().record(Utc::now(), kind, &payload)?;
+        let ev = self.journal.lock().unwrap_or_else(std::sync::PoisonError::into_inner).record(Utc::now(), kind, &payload)?;
         if matches!(kind, "submission" | "submission_prepared" | "session_finished" | "vm_detected") {
             self.wake.notify_one();
         }
@@ -159,25 +178,28 @@ impl Agent {
     }
 
     pub fn active(&self) -> bool {
-        self.session.lock().unwrap().as_ref().map(|s| !s.finished).unwrap_or(false)
+        self.session.lock().unwrap_or_else(std::sync::PoisonError::into_inner).as_ref().map(|s| !s.finished).unwrap_or(false)
     }
 
     fn api(&self) -> Option<Api> {
-        let s = self.session.lock().unwrap();
+        let s = self.session.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let m = s.as_ref()?;
         Some(Api::new(m.req.server.clone(), m.req.token.clone()))
     }
 
     fn save_session(&self) {
-        if let Some(m) = self.session.lock().unwrap().as_ref() {
-            let _ = self.journal.lock().unwrap().set_meta(SESSION_KEY, m);
+        if let Some(m) = self.session.lock().unwrap_or_else(std::sync::PoisonError::into_inner).as_ref() {
+            let _ = self.journal.lock().unwrap_or_else(std::sync::PoisonError::into_inner).set_meta(SESSION_KEY, m);
         }
     }
 
     fn start_monitors(&self, req: &StartRequest, cfg: &ExamConfig) {
-        let mut rt = self.rt.lock().unwrap();
-        rt.processes = Some(ProcessMonitor::new(req.os_user.clone()));
-        rt.files = Some(files::FileMonitor::new(PathBuf::from(&req.home_dir), &cfg.files.exam_folder_name, req.os_user.clone()));
+        let fm = files::FileMonitor::new(PathBuf::from(&req.home_dir), &cfg.files.exam_folder_name, req.os_user.clone());
+        let folder = fm.exam_folder().to_path_buf();
+        *self.processes.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(ProcessMonitor::new(req.os_user.clone()));
+        *self.files.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(fm);
+        let mut rt = self.rt.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        rt.exam_folder = Some(folder);
         rt.net_baseline = Some(interfaces());
     }
 
@@ -196,7 +218,7 @@ impl Agent {
             .map(|m| m.req.session_id == req.session_id)
             .unwrap_or(false);
         {
-            let mut j = self.journal.lock().unwrap();
+            let mut j = self.journal.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
             // Si es la misma sesión y el diario local va por delante, se conserva (no perder eventos).
             let keep = same_session && j.chain().map(|c| c.last_seq >= req.last_seq).unwrap_or(false);
             if !keep {
@@ -212,9 +234,9 @@ impl Agent {
             finished: false,
             finish_reason: None,
         };
-        *self.session.lock().unwrap() = Some(meta);
+        *self.session.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(meta);
         self.save_session();
-        *self.config.write().unwrap() = Some(cfg.clone());
+        *self.config.write().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(cfg.clone());
 
         let _ = self.record(
             "session_started",
@@ -249,14 +271,11 @@ impl Agent {
 
     /// Inventario de la carpeta del examen (apuntes permitidos).
     pub fn refresh_inventory(&self) -> Vec<files::InventoryItem> {
-        let folder = {
-            let rt = self.rt.lock().unwrap();
-            rt.files.as_ref().map(|f| f.exam_folder().to_path_buf())
-        };
+        let folder = self.rt.lock().unwrap_or_else(std::sync::PoisonError::into_inner).exam_folder.clone();
         let Some(folder) = folder else { return vec![] };
         let _ = std::fs::create_dir_all(&folder);
         let items = files::inventory(&folder);
-        if let Some(f) = self.rt.lock().unwrap().files.as_mut() {
+        if let Some(f) = self.files.lock().unwrap_or_else(std::sync::PoisonError::into_inner).as_mut() {
             f.set_inventory(&items);
         }
         let _ = self.record("file_inventory", json!({ "folder": folder.to_string_lossy(), "files": items }));
@@ -272,7 +291,7 @@ impl Agent {
         }
         if kind == "download" {
             if let Some(name) = payload.get("name").and_then(|v| v.as_str()) {
-                if let Some(f) = self.rt.lock().unwrap().files.as_mut() {
+                if let Some(f) = self.files.lock().unwrap_or_else(std::sync::PoisonError::into_inner).as_mut() {
                     f.downloads.insert(name.to_ascii_lowercase());
                 }
             }
@@ -312,7 +331,7 @@ impl Agent {
         let _ = tokio::time::timeout(Duration::from_secs(8), async {
             for _ in 0..5 {
                 self.upload_once().await;
-                if self.journal.lock().unwrap().pending_count().unwrap_or(0) == 0 {
+                if self.journal.lock().unwrap_or_else(std::sync::PoisonError::into_inner).pending_count().unwrap_or(0) == 0 {
                     break;
                 }
                 tokio::time::sleep(Duration::from_millis(400)).await;
@@ -320,7 +339,7 @@ impl Agent {
         })
         .await;
         let (events, chain) = {
-            let j = self.journal.lock().unwrap();
+            let j = self.journal.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
             (j.all_events().unwrap_or_default(), j.chain().ok())
         };
         let (seal, seal_error) = match (&chain, self.api()) {
@@ -333,7 +352,7 @@ impl Agent {
             },
             _ => (None, Some("No hay sesión con el servidor".to_string())),
         };
-        let s = self.session.lock().unwrap();
+        let s = self.session.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         json!({
             "type": "testlock-log",
             "v": 2,
@@ -348,10 +367,10 @@ impl Agent {
     }
 
     pub fn status(&self) -> Status {
-        let s = self.session.lock().unwrap().clone();
-        let cfg = self.config.read().unwrap().clone();
-        let rt = self.rt.lock().unwrap();
-        let pending = self.journal.lock().unwrap().pending_count().unwrap_or(0);
+        let s = self.session.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
+        let cfg = self.config.read().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
+        let rt = self.rt.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let pending = self.journal.lock().unwrap_or_else(std::sync::PoisonError::into_inner).pending_count().unwrap_or(0);
         let state = match &s {
             None => "idle",
             Some(m) if m.finished => "finished",
@@ -371,7 +390,7 @@ impl Agent {
             last_error: rt.last_error.clone(),
             firewall: self.firewall.name().into(),
             firewall_engaged: rt.engaged,
-            exam_folder: rt.files.as_ref().map(|f| f.exam_folder().to_string_lossy().to_string()),
+            exam_folder: rt.exam_folder.as_ref().map(|f| f.to_string_lossy().to_string()),
             finish_reason: s.as_ref().and_then(|m| m.finish_reason.clone()),
             config: cfg,
         }
@@ -380,7 +399,7 @@ impl Agent {
     /// Termina en local: registra, libera la red y deja de vigilar. El envío pendiente sigue.
     fn finish_local(&self, reason: &str) -> anyhow::Result<()> {
         {
-            let mut s = self.session.lock().unwrap();
+            let mut s = self.session.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
             let Some(m) = s.as_mut() else { return Ok(()) };
             if m.finished {
                 return Ok(());
@@ -391,12 +410,14 @@ impl Agent {
         let _ = self.record("session_finished", json!({ "reason": reason }));
         self.save_session();
         let _ = self.firewall.release();
-        *self.config.write().unwrap() = None;
-        let mut rt = self.rt.lock().unwrap();
+        *self.config.write().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+        let mut rt = self.rt.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         rt.engaged = false;
-        rt.processes = None;
-        rt.files = None;
+        rt.exam_folder = None;
         rt.net_baseline = None;
+        drop(rt);
+        *self.processes.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+        *self.files.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
         Ok(())
     }
 
@@ -405,7 +426,7 @@ impl Agent {
         // Intentar vaciar la cola durante unos segundos.
         for _ in 0..10 {
             self.upload_once().await;
-            if self.journal.lock().unwrap().pending_count().unwrap_or(0) == 0 {
+            if self.journal.lock().unwrap_or_else(std::sync::PoisonError::into_inner).pending_count().unwrap_or(0) == 0 {
                 break;
             }
             tokio::time::sleep(Duration::from_secs(2)).await;
@@ -416,7 +437,7 @@ impl Agent {
     /// Desbloqueo de emergencia (orden del profesor o del administrador del equipo).
     pub fn emergency_unlock(&self, by: &str) {
         let _ = self.firewall.release();
-        self.rt.lock().unwrap().engaged = false;
+        self.rt.lock().unwrap_or_else(std::sync::PoisonError::into_inner).engaged = false;
         let _ = self.record("agent_warning", json!({ "message": format!("Desbloqueo de emergencia ({by})") }));
     }
 
@@ -427,14 +448,14 @@ impl Agent {
     pub async fn upload_once(&self) {
         let Some(api) = self.api() else { return };
         loop {
-            let batch = self.journal.lock().unwrap().pending(200).unwrap_or_default();
+            let batch = self.journal.lock().unwrap_or_else(std::sync::PoisonError::into_inner).pending(200).unwrap_or_default();
             if batch.is_empty() {
                 return;
             }
             match api.ingest(&batch).await {
                 Ok(r) => {
-                    let _ = self.journal.lock().unwrap().ack_up_to(r.last_seq);
-                    let mut rt = self.rt.lock().unwrap();
+                    let _ = self.journal.lock().unwrap_or_else(std::sync::PoisonError::into_inner).ack_up_to(r.last_seq);
+                    let mut rt = self.rt.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
                     rt.online = true;
                     if rt.last_error.as_deref().map(|e| e.starts_with("Servidor")).unwrap_or(false) {
                         rt.last_error = None;
@@ -445,11 +466,11 @@ impl Agent {
                 }
                 Err(e) => {
                     if let Some(expected) = e.expected_seq() {
-                        let j = self.journal.lock().unwrap();
+                        let j = self.journal.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
                         let _ = j.ack_up_to(expected.saturating_sub(1));
                         let _ = j.resend_from(expected);
                     }
-                    let mut rt = self.rt.lock().unwrap();
+                    let mut rt = self.rt.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
                     match &e {
                         ApiError::Network(_) => rt.online = false,
                         _ => rt.last_error = Some(format!("Servidor: {e}")),
@@ -465,13 +486,13 @@ impl Agent {
         if !self.active() {
             return;
         }
-        let applied = self.config.read().unwrap().as_ref().map(|c| c.version).unwrap_or(0);
-        let last_seq = self.journal.lock().unwrap().chain().map(|c| c.last_seq).unwrap_or(0);
+        let applied = self.config.read().unwrap_or_else(std::sync::PoisonError::into_inner).as_ref().map(|c| c.version).unwrap_or(0);
+        let last_seq = self.journal.lock().unwrap_or_else(std::sync::PoisonError::into_inner).chain().map(|c| c.last_seq).unwrap_or(0);
         match api.heartbeat(applied, last_seq).await {
             Ok(hb) => {
-                self.rt.lock().unwrap().online = true;
+                self.rt.lock().unwrap_or_else(std::sync::PoisonError::into_inner).online = true;
                 {
-                    let mut s = self.session.lock().unwrap();
+                    let mut s = self.session.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
                     if let Some(m) = s.as_mut() {
                         m.extra_minutes = hb.extra_minutes;
                     }
@@ -484,7 +505,7 @@ impl Agent {
                         self.finish("server").await;
                     }
                     Some("unlock") => {
-                        if self.rt.lock().unwrap().engaged {
+                        if self.rt.lock().unwrap_or_else(std::sync::PoisonError::into_inner).engaged {
                             self.emergency_unlock("profesor");
                         }
                     }
@@ -492,22 +513,22 @@ impl Agent {
                 }
                 self.save_session();
             }
-            Err(ApiError::Network(_)) => self.rt.lock().unwrap().online = false,
-            Err(e) => self.rt.lock().unwrap().last_error = Some(format!("Servidor: {e}")),
+            Err(ApiError::Network(_)) => self.rt.lock().unwrap_or_else(std::sync::PoisonError::into_inner).online = false,
+            Err(e) => self.rt.lock().unwrap_or_else(std::sync::PoisonError::into_inner).last_error = Some(format!("Servidor: {e}")),
         }
     }
 
     /// Nueva configuración publicada por el profesor durante el examen.
     fn apply_config(&self, signed: SignedConfig) {
-        let current = self.config.read().unwrap().as_ref().map(|c| c.version).unwrap_or(0);
+        let current = self.config.read().unwrap_or_else(std::sync::PoisonError::into_inner).as_ref().map(|c| c.version).unwrap_or(0);
         if signed.version <= current {
             return;
         }
         match signed.verify(&self.keys) {
             Ok(cfg) => {
                 tracing::info!("aplicando configuración v{}", cfg.version);
-                *self.config.write().unwrap() = Some(cfg.clone());
-                if let Some(m) = self.session.lock().unwrap().as_mut() {
+                *self.config.write().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(cfg.clone());
+                if let Some(m) = self.session.lock().unwrap_or_else(std::sync::PoisonError::into_inner).as_mut() {
                     m.signed = signed;
                 }
                 // Reiniciar el cortafuegos vacía las IP ya abiertas (por si ahora algo está prohibido).
@@ -524,15 +545,16 @@ impl Agent {
     }
 
     fn monitor_once(&self, with_files: bool) {
-        let Some(cfg) = self.config.read().unwrap().clone() else { return };
+        let Some(cfg) = self.config.read().unwrap_or_else(std::sync::PoisonError::into_inner).clone() else { return };
         let (proc_events, file_events, net_events) = {
-            let mut rt = self.rt.lock().unwrap();
-            let p = rt.processes.as_mut().map(|m| m.poll(&cfg)).unwrap_or_default();
-            let f = if with_files { rt.files.as_mut().map(|m| m.poll()).unwrap_or_default() } else { vec![] };
+            let p = self.processes.lock().unwrap_or_else(std::sync::PoisonError::into_inner).as_mut().map(|m| m.poll(&cfg)).unwrap_or_default();
+            let f = if with_files { self.files.lock().unwrap_or_else(std::sync::PoisonError::into_inner).as_mut().map(|m| m.poll()).unwrap_or_default() } else { vec![] };
             let mut n = Vec::new();
             if with_files {
+                let current = interfaces();
+                let mut rt = self.rt.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
                 if let Some(base) = rt.net_baseline.as_mut() {
-                    for iface in interfaces() {
+                    for iface in current {
                         if !base.contains(&iface) {
                             n.push(json!({ "interface": iface, "vpn": is_tunnel(&iface) }));
                             base.push(iface);
@@ -554,8 +576,8 @@ impl Agent {
     }
 
     fn check_end(&self) -> bool {
-        let s = self.session.lock().unwrap().clone();
-        let cfg = self.config.read().unwrap().clone();
+        let s = self.session.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
+        let cfg = self.config.read().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
         match (s, cfg) {
             (Some(m), Some(c)) if !m.finished => {
                 Utc::now() > c.effective_end(m.extra_minutes) + chrono::Duration::minutes(END_GRACE)
@@ -580,7 +602,7 @@ impl Agent {
         let me = self.clone();
         tokio::spawn(async move {
             loop {
-                let secs = me.config.read().unwrap().as_ref().map(|c| c.heartbeat_seconds).unwrap_or(10).clamp(5, 60);
+                let secs = me.config.read().unwrap_or_else(std::sync::PoisonError::into_inner).as_ref().map(|c| c.heartbeat_seconds).unwrap_or(10).clamp(5, 60);
                 tokio::time::sleep(Duration::from_secs(secs as u64)).await;
                 me.heartbeat_once().await;
                 if me.check_end() {
@@ -671,7 +693,7 @@ mod tests {
         let db = dir.path().join("j.db");
         let (cfg, keys) = signed_paper(1, 1);
         {
-            let agent = Agent::new(Journal::open(&db).unwrap(), Arc::new(NoopFirewall), keys.clone());
+            let agent = Agent::new(Journal::open(&db).unwrap(), Arc::new(NoopFirewall), keys.clone(), Default::default());
             let st = agent.start(request(cfg.clone(), &dir.path().to_string_lossy())).unwrap();
             assert_eq!(st.state, "active");
             assert!(st.exam_folder.unwrap().ends_with("TestLock Examen"));
@@ -680,7 +702,7 @@ mod tests {
             agent.on_dns_blocked("chatgpt.com".into(), HostVerdict::Ai);
         }
         // Reinicio del agente: la sesión sigue activa y la cadena es válida
-        let agent = Agent::new(Journal::open(&db).unwrap(), Arc::new(NoopFirewall), keys.clone());
+        let agent = Agent::new(Journal::open(&db).unwrap(), Arc::new(NoopFirewall), keys.clone(), Default::default());
         assert!(agent.active());
         let log = agent.export_log().await;
         assert!(log["seal"].is_null(), "sin servidor no hay sello");
@@ -699,7 +721,7 @@ mod tests {
 
         let st = agent.finish("student").await;
         assert_eq!(st.state, "finished");
-        assert!(agent.config.read().unwrap().is_none(), "sin config tras terminar: el DNS vuelve a ser libre");
+        assert!(agent.config.read().unwrap_or_else(std::sync::PoisonError::into_inner).is_none(), "sin config tras terminar: el DNS vuelve a ser libre");
     }
 
     #[tokio::test]
@@ -707,10 +729,10 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let (mut cfg, keys) = signed_paper(1, 1);
         cfg.text = cfg.text.replace("\"allow_ai\":false", "\"allow_ai\":true");
-        let agent = Agent::new(Journal::in_memory().unwrap(), Arc::new(NoopFirewall), keys.clone());
+        let agent = Agent::new(Journal::in_memory().unwrap(), Arc::new(NoopFirewall), keys.clone(), Default::default());
         assert!(agent.start(request(cfg, &dir.path().to_string_lossy())).is_err());
         let (old, keys) = signed_paper(1, -1);
-        let agent = Agent::new(Journal::in_memory().unwrap(), Arc::new(NoopFirewall), keys);
+        let agent = Agent::new(Journal::in_memory().unwrap(), Arc::new(NoopFirewall), keys, Default::default());
         assert!(agent.start(request(old, &dir.path().to_string_lossy())).is_err());
     }
 }

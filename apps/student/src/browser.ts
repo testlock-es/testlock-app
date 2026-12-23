@@ -84,7 +84,7 @@ function themeChanged() {
   if (before === after) { applyTheme(); return; }
   // Vuelve al tema anterior un instante para que la captura «vieja» sea la de antes.
   if (probe) document.documentElement.dataset.theme = probe; else delete document.documentElement.dataset.theme;
-  paintTheme({ x: innerWidth - 60, y: 20 }, applyTheme);
+  paintTheme({ x: innerWidth - 60, y: 20 }, applyTheme, after);
 }
 function applyTheme() {
   setThemeAttr();

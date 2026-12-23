@@ -41,10 +41,10 @@ pub fn trusted_keys() -> TrustedKeys {
 pub async fn run_agent(stop: impl std::future::Future<Output = ()>) -> anyhow::Result<()> {
     std::fs::create_dir_all(paths::data_dir())?;
     let firewall: Arc<dyn firewall::Firewall> = Arc::from(firewall::platform_firewall());
-    // Leer el DNS real antes de que el cortafuegos lo redirija.
-    let upstream = firewall.upstream_dns();
+    // Leer el DNS real antes de que el cortafuegos lo redirija (se vuelve a leer al activarlo).
+    let upstream = Arc::new(std::sync::RwLock::new(firewall.upstream_dns()));
     let journal = Journal::open(&paths::journal_path())?;
-    let agent = agent::Agent::new(journal, firewall.clone(), trusted_keys());
+    let agent = agent::Agent::new(journal, firewall.clone(), trusted_keys(), upstream.clone());
 
     let weak = Arc::downgrade(&agent);
     let proxy = dns::DnsProxy::new(
@@ -89,6 +89,30 @@ pub async fn run_agent(stop: impl std::future::Future<Output = ()>) -> anyhow::R
     Ok(())
 }
 
+/// Ctrl+C, o la señal con la que launchd y systemd paran el servicio (SIGTERM): así se libera la
+/// red también al actualizar o desinstalar TestLock.
+async fn stop_signal() {
+    #[cfg(unix)]
+    {
+        use tokio::signal::unix::{signal, SignalKind};
+        match signal(SignalKind::terminate()) {
+            Ok(mut term) => {
+                tokio::select! {
+                    _ = tokio::signal::ctrl_c() => {}
+                    _ = term.recv() => {}
+                }
+            }
+            Err(_) => {
+                let _ = tokio::signal::ctrl_c().await;
+            }
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = tokio::signal::ctrl_c().await;
+    }
+}
+
 fn init_logs() {
     tracing_subscriber::fmt()
         .with_env_filter(tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()))
@@ -114,9 +138,7 @@ fn main() -> anyhow::Result<()> {
         "run" => {
             init_logs();
             let rt = tokio::runtime::Runtime::new()?;
-            rt.block_on(run_agent(async {
-                let _ = tokio::signal::ctrl_c().await;
-            }))
+            rt.block_on(run_agent(stop_signal()))
         }
         other => {
             eprintln!("orden desconocida: {other}\nuso: testlock-agent [run|unlock|version]");
